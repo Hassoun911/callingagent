@@ -1,3 +1,4 @@
+import { emailRecordingUrl } from "../lib/email-recording-link";
 import { Router, type IRouter } from "express";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { captureInboundAiCallEvidence } from "../lib/inbound-ai-usage";
@@ -69,7 +70,7 @@ async function sendCallNotificationIfConfigured(callSid: string, overrideRecordi
           : null;
     const hasRecording = !!(overrideRecordingUrl ?? log.recordingUrl ?? log.recordingSid);
     const recordingUrl = hasRecording && publicDomain
-      ? `${publicDomain}/api/call-logs/${log.id}/recording`
+      ? emailRecordingUrl(publicDomain, log.id)
       : null;
 
     const callerLabel = log.contactName ?? log.callerIdName ?? log.callerName ?? null;
@@ -105,6 +106,7 @@ async function sendCallNotificationIfConfigured(callSid: string, overrideRecordi
            <a href="${recordingUrl}" style="display:inline-block;padding:12px 32px;background:#22c55e;color:#fff;font-family:sans-serif;font-size:14px;font-weight:700;text-decoration:none;border-radius:6px;letter-spacing:.3px">
              &#9654;&nbsp; Listen to Recording
            </a>
+           <p style="font-size:12px;color:#64748b">No login needed. This private link expires in 7 days.</p>
          </div>`
       : "";
 
