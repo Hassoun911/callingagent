@@ -1,4 +1,5 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
+import { validEmailRecordingLink } from "../lib/email-recording-link";
 import { eq, desc, inArray, and, or } from "drizzle-orm";
 import { db, callLogsTable, phoneNumbersTable } from "@workspace/db";
 import { getCompanyScope } from "../lib/scope";
@@ -137,7 +138,22 @@ router.get("/call-logs/:id", async (req, res): Promise<void> => {
   res.json(GetCallLogResponse.parse({ ...log, createdAt: log.createdAt.toISOString() }));
 });
 
+export const emailRecordingRouter: IRouter = Router();
+emailRecordingRouter.get("/email-recordings/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  res.set("Cache-Control", "private, no-store");
+  res.set("Referrer-Policy", "no-referrer");
+  res.set("X-Content-Type-Options", "nosniff");
+  if (!validEmailRecordingLink(id, req.query.expires, req.query.sig)) {
+    res.status(403).type("text").send("This recording link is invalid or expired. Use the email attachment or sign in to CallingAgent.");
+    return;
+  }
+  await streamRecording(req, res, true);
+});
 router.get("/call-logs/:id/recording", async (req, res): Promise<void> => {
+  await streamRecording(req, res, false);
+});
+async function streamRecording(req: Request, res: Response, signedEmail: boolean): Promise<void> {
   const params = GetRecordingUrlParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -149,7 +165,7 @@ router.get("/call-logs/:id/recording", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Call log not found" });
     return;
   }
-  if (!(await canAccessLog(req, log))) {
+  if (!signedEmail && !(await canAccessLog(req, log))) {
     res.status(403).json({ error: "Access denied" });
     return;
   }
@@ -234,7 +250,7 @@ router.get("/call-logs/:id/recording", async (req, res): Promise<void> => {
   res.status(upstream.status);
   res.set("Content-Type", upstream.headers.get("content-type") || "audio/mpeg");
   res.set("Accept-Ranges", "bytes");
-  res.set("Cache-Control", "private, max-age=3600");
+  res.set("Cache-Control", signedEmail ? "private, no-store" : "private, max-age=3600");
   const contentLength = upstream.headers.get("content-length");
   if (contentLength) res.set("Content-Length", contentLength);
   const contentRange = upstream.headers.get("content-range");
@@ -252,7 +268,7 @@ router.get("/call-logs/:id/recording", async (req, res): Promise<void> => {
     }
   };
   await pump();
-});
+}
 
 router.patch("/call-logs/:id/notes", async (req, res): Promise<void> => {
   const id = parseInt(req.params.id, 10);

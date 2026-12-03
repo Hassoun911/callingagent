@@ -10,7 +10,7 @@ import companyFullAccessRouter from "./company-full-access";
 import phoneNumbersRouter from "./phone-numbers";
 import contactsRouter from "./contacts";
 import companiesRouter from "./companies";
-import callLogsRouter from "./call-logs";
+import callLogsRouter, { emailRecordingRouter } from "./call-logs";
 import bookingAiExtractRouter from "./booking-ai-extract";
 import aiVoiceRouter from "./ai-voice";
 import aiCreditsRouter from "./ai-credits";
@@ -52,6 +52,8 @@ router.use(twilioWebhooksRouter);
 router.use(telnyxVoiceWebhooksRouter);
 router.use(telnyxCpsStatusRouter);
 router.use(telnyxSmsWebhooksRouter);
+
+router.use(emailRecordingRouter);
 
 // Every dashboard/API route below is checked against the authenticated user's role.
 router.use(routeAccessControl);
