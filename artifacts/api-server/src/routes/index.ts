@@ -31,6 +31,7 @@ import appointmentsRouter from "./appointments";
 import companyAppointmentsRouter from "./company-appointments";
 import companyEventsRouter from "./company-events";
 import portalVisibilityRouter, { enforceCompanyPortalVisibility } from "./portal-visibility";
+import marketIntelligenceRouter from "./market-intelligence";
 import { routeAccessControl } from "../middleware/route-access";
 import { aiCallFinalizer } from "../middleware/ai-call-finalizer";
 import { aiDateContext } from "../middleware/ai-date-context";
@@ -56,6 +57,7 @@ router.use(telnyxSmsWebhooksRouter);
 router.use(emailRecordingRouter);
 
 // Every dashboard/API route below is checked against the authenticated user's role.
+router.use(marketIntelligenceRouter);
 router.use(routeAccessControl);
 router.use(companyAdminWhatsappSync);
 router.use(portalVisibilityRouter);
