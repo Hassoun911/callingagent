@@ -88,10 +88,10 @@ async function fetchCurrentRate() {
     }))
     .filter((row: { date: string; value: number }) => row.date && Number.isFinite(row.value));
 
-  const latest = valid.at(-1) ?? null;
+  const latest = valid[0] ?? null;
   if (!latest) return { value: null, effectiveDate: null, previousValue: null, changeBps: null };
 
-  const previousDifferent = [...valid].reverse().find((row) => row.value !== latest.value) ?? null;
+  const previousDifferent = valid.slice(1).find((row) => row.value !== latest.value) ?? null;
   const previousValue = previousDifferent?.value ?? latest.value;
   return {
     value: latest.value,
