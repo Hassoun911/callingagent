@@ -57,10 +57,10 @@ router.use(telnyxSmsWebhooksRouter);
 router.use(emailRecordingRouter);
 
 // Every dashboard/API route below is checked against the authenticated user's role.
+router.use(marketIntelligenceRouter);
 router.use(routeAccessControl);
 router.use(companyAdminWhatsappSync);
 router.use(portalVisibilityRouter);
-router.use(marketIntelligenceRouter);
 router.use(enforceCompanyPortalVisibility);
 router.use(companyEventsRouter);
 router.use(platformUsersRouter);
