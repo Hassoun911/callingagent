@@ -34,7 +34,7 @@ function normalizeRole(industry?: string | null): Role {
   return "other";
 }
 
-function roleCopy(role: Role, direction: MarketIntelligence["latestDecision"] extends infer T ? any : never) {
+function roleCopy(role: Role, direction: "hike" | "cut" | "hold" | "unknown") {
   const isHike = direction === "hike";
   const isCut = direction === "cut";
 
