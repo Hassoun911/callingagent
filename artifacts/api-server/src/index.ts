@@ -1,3 +1,4 @@
+import { migrationStage } from "./lib/migration-stage";
 import app from "./app";
 import { ensurePlanCatalog } from "./routes/plan-catalog";
 import { ensureStripeBillingSchema } from "./routes/stripe-billing";
@@ -50,7 +51,7 @@ async function start(): Promise<void> {
   // Safe, idempotent historical duration repair. Failure cannot interrupt VoIP:
   // signed carrier evidence may arrive late or some records may be unmatched.
   try {
-    const repaired = await reconcileVerifiedTelnyxInboundDurations();
+    const repaired = migrationStage ? 0 : await reconcileVerifiedTelnyxInboundDurations();
     logger.info({ repaired, billingCertified:false }, "Verified Telnyx inbound duration recovery completed");
   } catch(error:any) {
     logger.warn({ message:error?.message }, "Telnyx history recovery unavailable; retaining missing durations");
@@ -61,17 +62,21 @@ async function start(): Promise<void> {
   await ensureBookingSchema();
   await ensureExtensionSchema();
   await ensureAiBookingBehavior();
-  await recoverConfirmedTelnyxOrder();
+  if (!migrationStage) await recoverConfirmedTelnyxOrder();
   app.listen(port, (err) => {
     if (err) {
       logger.error({ err }, "Error listening on port");
       process.exit(1);
     }
     logger.info({ port, timezone: process.env.TZ }, "Server listening");
-    startWatchPoller();
-    startReminderPoller();
-    startIncomingAiCutoffWatchdog();
-    warmTtsCache();
+    if (!migrationStage) {
+      startWatchPoller();
+      startReminderPoller();
+      startIncomingAiCutoffWatchdog();
+      warmTtsCache();
+    } else {
+      logger.info("Isolated migration mode: all provider pollers and TTS warmup disabled");
+    }
   });
 }
 

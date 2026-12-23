@@ -17,6 +17,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: node --experimental-strip-types --test .github/scripts/callingagent-migration-stage.test.mjs
       - run: node --experimental-strip-types --test .github/scripts/stripe-paid-invoice-evidence.test.mjs
       - run: node --experimental-strip-types --test .github/scripts/stripe-webhook-signature.test.mjs
       - run: node --experimental-strip-types --test .github/scripts/stripe-event-atomic.test.mjs

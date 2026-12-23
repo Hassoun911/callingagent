@@ -1,3 +1,4 @@
+import { migrationStage } from "../lib/migration-stage";
 import { Router, type IRouter } from "express";
 import { eq, and, desc, sql, or } from "drizzle-orm";
 import { getCompanyScope } from "../lib/scope";
@@ -1550,7 +1551,7 @@ async function autoStartCampaignScheduled(campaign: any): Promise<void> {
   if (fired === 0) await checkCampaignComplete(campaign.id);
 }
 
-setInterval(async () => {
+if (!migrationStage) setInterval(async () => {
   try {
     const allCampaigns = await db.select().from(campaignsTable)
       .where(sql`status IN ('draft', 'paused', 'active')`);

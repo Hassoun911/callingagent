@@ -1,3 +1,4 @@
+import { migrationStage, isMigrationStageRequestAllowed } from "./lib/migration-stage";
 import express, { type Express } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -39,6 +40,14 @@ app.use(
     },
   }),
 );
+// Enforce before CORS, body parsing, authentication or any API middleware.
+if (migrationStage) app.use((req, res, next) => {
+  if (!isMigrationStageRequestAllowed(req.method, req.path)) {
+    res.status(403).json({ error: "Disabled in isolated migration" });
+    return;
+  }
+  next();
+});
 app.use(cors({ credentials: true, origin: true }));
 app.use(cookieParser());
 app.use(express.json({ verify: (req, _res, buf) => { (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buf); } }));
@@ -47,8 +56,10 @@ app.use(authMiddleware);
 
 // Clean up legacy global notifications and refresh the persisted booking-rule
 // blocks on every deploy so older phone prompts cannot keep stale behavior.
-disableLegacyGlobalAdminSms().catch(() => {});
-refreshStoredBookingFlowPrompts().catch(() => {});
+if (!migrationStage) {
+  disableLegacyGlobalAdminSms().catch(() => {});
+  refreshStoredBookingFlowPrompts().catch(() => {});
+}
 
 // Booking calls are handled in layers. Natural service aliases run first so
 // ordinary caller wording such as "changing my tire" resolves to the company's
