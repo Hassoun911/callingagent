@@ -12,9 +12,23 @@ if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 6553
   console.error('Refusing maintenance startup: valid PORT required');
   process.exit(1);
 }
+const legacyHost = 'callingagent-cokp.onrender.com';
+const canonicalOrigin = 'https://callingagent.ca';
+const legacyReadPaths = new Set(['/api/market-intelligence/boc', '/', '/favicon.svg', '/favicon.ico']);
 const server = createServer((req, res) => {
   // Exact route and read-only methods only. Never pass through or queue requests.
   const health = req.url === '/api/healthz' && (req.method === 'GET' || req.method === 'HEAD');
+  // Only the exact legacy Host is accepted. Do not trust forwarded host headers.
+  // No decoding or normalization, no query forwarding, no arbitrary destination.
+  const path = (req.url || '').split('?', 1)[0];
+  const uniqueHost = req.rawHeaders.filter((header, index) => index % 2 === 0 && header.toLowerCase() === 'host').length === 1;
+  const legacyRead = uniqueHost && req.headers.host === legacyHost
+    && (req.method === 'GET' || req.method === 'HEAD') && legacyReadPaths.has(path);
+  if (legacyRead) {
+    res.writeHead(307, { Location: canonicalOrigin + path, 'Cache-Control': 'no-store', 'Connection': 'close', 'Content-Length': '0' });
+    res.end();
+    return;
+  }
   const body = JSON.stringify(health
     ? { status: 'maintenance', application: 'callingagent-cutover-guard', writes: 'disabled' }
     : { status: 'maintenance', message: 'Temporarily unavailable; please retry shortly.' });

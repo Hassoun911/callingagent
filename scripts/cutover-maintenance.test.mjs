@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { createConnection } from 'node:net';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,38 @@ test('standalone maintenance endpoint, all app/callback methods reject, zero pro
     const socket = createConnection({host:'127.0.0.1',port}); let response='';
     socket.setTimeout(3000,()=>socket.destroy(Error('socket timeout')));
     socket.on('data',c=>{response+=c.toString()}); await once(socket,'connect'); socket.write(raw); await once(socket,'end'); assert.match(response,/^HTTP\/1\.1 503/); assert.match(response,/Retry-After: 60/i);
+  }
+  const legacy = 'callingagent-cokp.onrender.com';
+  const httpRead = (method, path, host, other = {}) => new Promise((resolve, reject) => {
+    const q = request({hostname:'127.0.0.1',port,method,path,headers:{Host:host,...other}}, (reply) => {
+      reply.resume(); reply.once('end', () => resolve({status:reply.statusCode,headers:reply.headers}));
+    });
+    q.once('error', reject); q.end();
+  });
+  const allowed = ['/api/market-intelligence/boc', '/', '/favicon.svg', '/favicon.ico'];
+  for (const path of allowed) for (const method of ['GET','HEAD']) for (const query of ['', '?source=old&redirect=https://elsewhere.invalid/private']) {
+    const reply = await httpRead(method,path+query,legacy);
+    assert.equal(reply.status,307); assert.equal(reply.headers.location,'https://callingagent.ca'+path);
+    assert.equal(reply.headers['cache-control'],'no-store'); assert.equal(reply.headers['content-length'],'0');
+  }
+  for (const path of allowed) for (const method of ['POST','PUT','PATCH','DELETE','OPTIONS']) {
+    const reply = await httpRead(method,path,legacy); assert.equal(reply.status,503); assert.equal(reply.headers.location,undefined); assert.equal(reply.headers['retry-after'],'60');
+  }
+  for (const host of ['callingagent.ca','www.callingagent.ca',legacy+'.',legacy+':443',legacy.toUpperCase(),legacy+'.example.invalid','evil.invalid']) {
+    for (const path of allowed) for (const method of ['GET','HEAD']) {
+      const reply = await httpRead(method,path,host,{'X-Forwarded-Host':legacy}); assert.equal(reply.status,503); assert.equal(reply.headers.location,undefined);
+    }
+  }
+  for (const path of ['/api/market-intelligence/boc/','/api/market-intelligence/%62oc','/api/market-intelligence/../market-intelligence/boc','//favicon.svg','/favicon.svg/','https://'+legacy+'/favicon.svg','/api/stripe/webhook','/api/twilio/sms','/api/telnyx/webhook','/api/healthz?x=1']) {
+    const reply=await httpRead('GET',path,legacy); assert.equal(reply.status,503); assert.equal(reply.headers.location,undefined);
+  }
+  for (const method of ['GET','HEAD']) {
+    const reply=await httpRead(method,'/api/healthz',legacy); assert.equal(reply.status,200); assert.equal(reply.headers.location,undefined);
+  }
+  for (const raw of ['GET /favicon.svg HTTP/1.1\r\nHost: '+legacy+'\r\nHost: evil.invalid\r\nConnection: close\r\n\r\n','GET /favicon.svg HTTP/1.1\r\nHost: '+legacy+'\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n','CONNECT localhost:80 HTTP/1.1\r\nHost: '+legacy+'\r\n\r\n']) {
+    const socket = createConnection({host:'127.0.0.1',port}); let response='';
+    socket.setTimeout(3000,()=>socket.destroy(Error('socket timeout')));
+    socket.on('data',c=>{response+=c.toString()}); await once(socket,'connect'); socket.write(raw); await once(socket,'end'); assert.match(response,/^HTTP\/1\.1 503/); assert.doesNotMatch(response,/\r\nLocation:/i);
   }
   assert.equal(providerCalls,0);
 });
