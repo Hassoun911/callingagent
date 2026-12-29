@@ -30,6 +30,7 @@ export default function SolutionsConference() {
   const [host,setHost] = useState("");
   const [callerId,setCallerId] = useState("");
   const [verifiedId,setVerifiedId] = useState("");
+  const [permissions,setPermissions] = useState<{canada:boolean;lebanon:boolean}|null>(null);
   const [quote,setQuote] = useState<{role:Role;number:string;perMinute:number}|null>(null);
   const [lebanon,setLebanon] = useState("+961");
   const [canada,setCanada] = useState("");
@@ -46,8 +47,8 @@ export default function SolutionsConference() {
   const s = q.data?.session;
   useEffect(()=>{if(q.data?.callerId) setCallerId(previous=>previous||q.data!.callerId)},[q.data?.callerId]);
   async function checkCallerId() {
-    setBusy(true);setError("");setVerifiedId("");
-    try { const result=await api("/check-caller-id",{callerId}); setVerifiedId(result.callerId); }
+    setBusy(true);setError("");setVerifiedId("");setPermissions(null);
+    try { const result=await api("/check-caller-id",{callerId}); setVerifiedId(result.callerId); setPermissions(result.permissions || null); }
     catch(err){setError(err instanceof Error?err.message:"Caller ID check failed.");}
     finally{setBusy(false)}
   }
@@ -94,11 +95,13 @@ export default function SolutionsConference() {
           {!q.data.enabled&&<p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Calling is disabled until the conference service is activated. Existing AI and inbound routing remain unchanged.</p>}
           <div className="flex gap-2 items-start text-xs text-muted-foreground"><Info className="size-4 shrink-0"/> Calls use billable minutes, with a 30-minute pilot limit. No recording. Let all callers know who is on the conference.</div>
           {!s ? <>
-            <div className="space-y-1.5"><Label htmlFor="conference-caller-id">Personal caller ID (displayed to recipients)</Label><div className="flex flex-wrap gap-2"><Input className="flex-1 min-w-40" id="conference-caller-id" type="tel" placeholder="+1 ..." value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setQuote(null)}}/><Button variant="outline" disabled={busy||!callerId.trim()} onClick={checkCallerId}>Check verification</Button></div><p className="text-xs text-muted-foreground">{verifiedId ? "Verified by Twilio: "+verifiedId : "Use a number you own and have verified in Twilio. This check will not make a phone call."}</p><a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline">Manage verified caller IDs in Twilio</a></div>
+            <div className="space-y-1.5"><Label htmlFor="conference-caller-id">Personal caller ID (displayed to recipients)</Label><div className="flex flex-wrap gap-2"><Input className="flex-1 min-w-40" id="conference-caller-id" type="tel" placeholder="+1 ..." value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null)}}/><Button variant="outline" disabled={busy||!callerId.trim()} onClick={checkCallerId}>Check verification</Button></div><p className="text-xs text-muted-foreground">{verifiedId ? "Verified by Twilio: "+verifiedId : "Use a number you own and have verified in Twilio. This check will not make a phone call."}</p><a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline">Manage verified caller IDs in Twilio</a></div>
+            {permissions && (!permissions.canada || !permissions.lebanon) && <p role="status" className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Caller ID verified. Calling is blocked until {!permissions.canada ? "Canada" : ""}{!permissions.canada&&!permissions.lebanon ? " and " : ""}{!permissions.lebanon ? "Lebanon" : ""} low-risk dialing is authorized for the conference account.</p>}
+            <div className="space-y-1.5"><Label htmlFor="conference-preview-lb">Lebanese number (price check only)</Label><Input id="conference-preview-lb" type="tel" value={lebanon} onChange={e=>setLebanon(e.target.value)}/><div className="flex items-center gap-2 flex-wrap"><Button variant="outline" size="sm" disabled={busy||!verifiedId||lebanon.length<8} onClick={()=>checkRate("lebanon",lebanon)}>Check Lebanon rate</Button><span className="text-xs text-muted-foreground">{rateLabel("lebanon",lebanon)}</span></div></div>
             <div className="space-y-1.5"><Label htmlFor="conference-host">1. Your Canadian phone number</Label><Input id="conference-host" type="tel" placeholder="+1 (226) 555-0100" value={host} onChange={e=>setHost(e.target.value)} /></div>
             <div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" disabled={busy||!host.trim()} onClick={()=>checkRate("host",host)}>Check callback rate</Button><span className="text-xs text-muted-foreground">{rateLabel("host",host)}</span></div>
             <label className="flex gap-2 items-center text-sm"><Checkbox checked={confirmed} onCheckedChange={v=>setConfirmed(v===true)}/>I understand that outbound calls incur charges.</label>
-            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white" disabled={!ready||!confirmed||!host.trim()||!verifiedId||!quoted("host",host)} onClick={()=>act("/start",{host,callerId:verifiedId,confirmedRate:quote?.perMinute,confirmPaidCall:true})}><Phone className="size-4"/> Call my phone</Button>
+            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white" disabled={!ready||!confirmed||!host.trim()||!verifiedId||!permissions?.canada||!permissions?.lebanon||!quoted("host",host)} onClick={()=>act("/start",{host,callerId:verifiedId,confirmedRate:quote?.perMinute,confirmPaidCall:true})}><Phone className="size-4"/> Call my phone</Button>
           </> : <>
             {(["host","lebanon","canada"] as const).map((role,i)=>
               <div key={role} className="rounded-lg border border-border p-3 space-y-2">
