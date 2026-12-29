@@ -5,7 +5,7 @@ import { db, pool, phoneNumbersTable } from "@workspace/db";
 import twilio from "twilio";
 import {
   SOLUTIONS_COMPANY_ID, SOLUTIONS_LINE_ID, MAX_SECONDS, RING_SECONDS, MAX_CANADIAN_ATTEMPTS,
-  normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, type SecondCountry, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, PROMPT_TIMEOUT_MS, type AutoStage,
+  normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, type SecondCountry, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, automaticLegCallerId, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, PROMPT_TIMEOUT_MS, type AutoStage,
 } from "../lib/solutions-conference-policy";
 
 const router = Router();
@@ -70,7 +70,7 @@ async function callerIdFor(client: Client, line: Awaited<ReturnType<typeof owned
     client.outgoingCallerIds.list({phoneNumber:override,limit:10}),
   ]);
   if(!collectCallerIds(incoming,verified,account).some(item=>item.number===override))
-    throw new ConferenceError(409,"Choose a voice-capable number owned by this Twilio account or a verified outgoing caller ID.");
+    throw new ConferenceError(409,"This caller ID is not verified in CallingAgent’s Twilio account. Verify the number once, refresh the list, and check rates again. No call was placed.");
   const lookup=await client.lookups.v2.phoneNumbers(override).fetch();
   if(!lookup.valid) throw new ConferenceError(409,"The selected caller ID is not valid.");
   return override;
@@ -240,7 +240,7 @@ async function getAutoQuote(body: Record<string,unknown>) {
     throw new ConferenceError(400,"Enter your callback and two different valid participant numbers. The third caller must not be your own or Solutions number.");
   await requireGeography(client,secondCountry);
   const [hostRate,lebanonRate,canadaRate] = await Promise.all([
-    rateFor(client,host,line.number,"CA"),rateFor(client,lebanon,callerId,secondCountry),rateFor(client,canada,callerId,"CA")
+    rateFor(client,host,line.number,"CA"),rateFor(client,lebanon,automaticLegCallerId("lebanon",lebanon,line.number,callerId),secondCountry),rateFor(client,canada,callerId,"CA")
   ]);
   return {line,client,callerId,host,lebanon,secondCountry,canada,rates:{host:hostRate,lebanon:lebanonRate,canada:canadaRate}};
 }
@@ -309,7 +309,8 @@ async function autoDial(client:Client,s:Session,store:Store,role:"lebanon"|"cana
   if(line.number!==s.line || await callerIdFor(client,line,s.callerId)!==s.callerId) return markAutoError(s,store,"Caller ID or Solutions line changed. End the conference.");
   await requireGeography(client,a.secondCountry||"LB");
   const number=a[role];
-  if(!rateAccepted(await rateFor(client,number,s.callerId,role==="lebanon"?(a.secondCountry||"LB"):"CA"),a.rates[role]))
+  const from=automaticLegCallerId(role,number,s.line,s.callerId);
+  if(!rateAccepted(await rateFor(client,number,from,role==="lebanon"?(a.secondCountry||"LB"):"CA"),a.rates[role]))
     return markAutoError(s,store,"The destination rate changed. End and check current rates; no unapproved call was placed.");
   const status=await snapshot(client,s);
   if(!status.conference||!canDialNext(role,status.joined)) return;
@@ -321,7 +322,7 @@ async function autoDial(client:Client,s:Session,store:Store,role:"lebanon"|"cana
   await store.save(s); // durable reservation BEFORE the provider call
   try {
     const participant=await client.conferences(status.conference.sid).participants.create({
-      from:s.callerId,to:number,label:role+"-"+randomUUID(),timeout:RING_SECONDS,timeLimit:remaining,
+      from,to:number,label:role+"-"+randomUUID(),timeout:RING_SECONDS,timeLimit:remaining,
       earlyMedia:false,beep:"true",record:false,conferenceRecord:"do-not-record",maxParticipants:3,startConferenceOnEnter:true,endConferenceOnExit:false
     });
     s[role]={number,sid:participant.callSid};

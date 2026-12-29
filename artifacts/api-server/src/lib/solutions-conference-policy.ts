@@ -64,7 +64,12 @@ export function finishedConference(statuses: { host: string; lebanon: string; ca
 
 export type AutoStage = "waiting-host" | "dialing-lebanon" | "waiting-lebanon" | "prompt-issued" | "returning" | "paused" | "dialing-canada" | "waiting-canada" | "connected" | "error";
 export function distinctConferenceTargets(host: string, line: string, callerId: string, lebanon: string, canada: string): boolean {
-  return host !== line && lebanon !== canada && ![host,line,callerId].includes(lebanon) && ![host,line,callerId].includes(canada);
+  return host !== line && lebanon !== canada && ![host,line].includes(lebanon) && ![host,line,callerId].includes(canada);
+}
+// Never send a caller their own number as the displayed identity. The second
+// participant can be the chosen ID, but the third call must use that authorized ID.
+export function automaticLegCallerId(role:"lebanon"|"canada",destination:string,line:string,callerId:string):string {
+  return role==="lebanon" && destination===callerId ? line : callerId;
 }
 export const PROMPT_GRACE_MS = 6000;
 export const PROMPT_TIMEOUT_MS = 45000;

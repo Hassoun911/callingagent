@@ -177,7 +177,7 @@ export default function SolutionsConference() {
               <span><b>1</b>Add Canada</span>
             </div>
             <div className="sc-charges">
-              <div><h4>Call charges</h4><p>Check all three rates and your caller ID before starting. No charges until you place the call.</p></div>
+              <div><h4>Call charges</h4><p>Check all three rates and your caller ID before starting. No charges until you place the call.</p><p>When participant 2 is your selected caller ID, that phone rings from the Solutions line; participant 3 sees your chosen caller ID.</p></div>
               <button type="button" className="sc-quote" disabled={busy||!callerIdReady||!host.trim()||lebanon.trim().length<(secondCountry==="LB"?7:10)||canada.trim().length<10} onClick={checkAllRates}><Calculator aria-hidden="true"/> {busy?"Checking…":"Check all rates"}</button>
               {quotedAll&&allQuote&&<div className="sc-rates" aria-live="polite">
                 <div><span>Your callback</span><strong>USD {allQuote.rates.host.toFixed(4)}/min</strong></div>

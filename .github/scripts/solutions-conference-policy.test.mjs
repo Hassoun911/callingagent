@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
+import { normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, automaticLegCallerId, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
 
 test('Canadian geographical numbers only', () => {
   assert.equal(normalizeConferencePhone('(226) 555-0100','CA'),'+12265550100');
@@ -72,6 +72,16 @@ test("automated targets may use the caller ID for the host but never for the thi
   assert.equal(distinctConferenceTargets(h,l,h,lb,h),false);
   assert.equal(distinctConferenceTargets(h,l,h,lb,l),false);
   assert.equal(distinctConferenceTargets(h,l,"+12265550102",lb,"+12265550102"),false);
+  assert.equal(distinctConferenceTargets(h,l,lb,lb,ca),true);
+  assert.equal(distinctConferenceTargets(h,l,lb,h,ca),false);
+  assert.equal(distinctConferenceTargets(h,l,lb,l,ca),false);
+  assert.equal(distinctConferenceTargets(h,l,lb,lb,lb),false);
+});
+test("second participant may be selected caller ID but is dialed from Solutions, while third shows chosen verified ID",()=>{
+  const line="+12265550101",second="+15195550102",third="+15195550103",other="+12265550100";
+  assert.equal(automaticLegCallerId("lebanon",second,line,second),line);
+  assert.equal(automaticLegCallerId("lebanon",second,line,other),other);
+  assert.equal(automaticLegCallerId("canada",third,line,second),second);
 });
 test("automatic sequence waits for each connected leg and exact press 1",()=>{
   const none={host:false,lebanon:false,canada:false},host={...none,host:true},both={...host,lebanon:true};
