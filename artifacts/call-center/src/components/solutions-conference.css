@@ -128,3 +128,69 @@
 .sc-manual-caller input{width:100%;min-width:0;min-height:36px;border:1px solid #92b2f6;border-radius:7px;background:#fff;color:#0b1930;padding:7px 9px;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
 .sc-manual-caller input:focus-visible{outline:2px solid #92b2f6;outline-offset:2px}
 .sc-manual-caller span{font-size:11px;color:#cfdefa;line-height:1.4}
+
+/* Narrow conference panel: the identity selector gets its own full-width row.
+   Container width, not viewport width, handles sidebar/zoom and embedded panels. */
+@container (max-width:760px){
+ .sc-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px 10px;padding:18px 16px}
+ .sc-hero-title{grid-column:1;grid-row:1;gap:11px}
+ .sc-hero-title>div:last-child{min-width:0}
+ .sc-hero-icon{width:42px;height:42px;border-radius:12px}
+ .solutions-dialer .sc-hero h2{font-size:22px;line-height:1.2;letter-spacing:-.4px}
+ .solutions-dialer .sc-hero-title p{font-size:13px;line-height:1.4;margin-top:4px}
+ .sc-hero-right{display:contents}
+ .solutions-dialer .sc-toggle{grid-column:2;grid-row:1;min-height:44px;min-width:52px;align-self:start;padding:10px 9px}
+ .sc-caller{grid-column:1/-1;grid-row:2;width:100%;padding:12px;display:block}
+ .solutions-dialer .sc-caller p{font-size:12px;line-height:1.4;margin-bottom:5px}
+ .solutions-dialer .sc-caller-select select{font-size:16px;min-height:46px;padding:9px 36px 9px 11px;color:#0b1930;background:#fff;border-radius:8px;border:1px solid #c5d7f5;text-overflow:ellipsis}
+ .solutions-dialer .sc-caller-select svg{right:12px;top:14px;color:#315179}
+ .solutions-dialer .sc-manual-caller input{font-size:16px;min-height:46px;padding:10px 11px}
+ .sc-manual-caller span{font-size:13px}
+ .sc-content{padding:16px;gap:14px}
+ .sc-id-details{margin:0;display:flex;flex-direction:column;align-items:stretch;gap:8px;font-size:13px}
+ .sc-id-details>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}
+ .solutions-dialer .sc-id-details .sc-edit{display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;white-space:normal;border:1px solid var(--sc-border);border-radius:8px;padding:8px;font-size:13px;background:var(--sc-card);line-height:1.25}
+ .solutions-dialer .sc-id-details .sc-edit:first-child:nth-last-child(3){grid-column:1/-1}
+ .solutions-dialer .sc-rowtitle h3{font-size:21px}
+ .sc-participants:not(.sc-active-participants) .sc-card{grid-template-columns:32px minmax(0,1fr);gap:0 10px;padding:14px 12px}
+ .sc-step{width:30px;height:30px}
+ .solutions-dialer .sc-card h4{font-size:18px}
+ .solutions-dialer .sc-cardmain>p{font-size:13px;line-height:1.4;margin:4px 0 9px}
+ .solutions-dialer .sc-phone-input input{font-size:16px;min-height:48px}
+ .solutions-dialer .sc-direct-number input{font-size:18px}
+ .sc-phone-input>span{padding:0 10px}
+ .sc-country-input select{min-height:46px;font-size:16px}
+ .solutions-dialer .sc-country-input svg{top:15px}
+ .solutions-dialer .sc-cardmain>p.sc-hint{font-size:12px;line-height:1.4;margin-top:7px}
+ .sc-flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);text-align:center;gap:5px;padding:11px 7px;font-size:12px}
+ .sc-flow>span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;line-height:1.3}
+ .solutions-dialer .sc-flow>span>svg{display:block;width:19px;height:19px}
+ .solutions-dialer .sc-flow .sc-arrow{width:14px;height:14px}
+ .sc-flow b{min-width:22px;height:22px;font-size:14px}
+ .sc-charges{grid-template-columns:minmax(0,1fr);padding:15px;gap:12px}
+ .solutions-dialer .sc-charges h4{font-size:19px}
+ .solutions-dialer .sc-charges p{font-size:14px;line-height:1.5}
+ .solutions-dialer .sc-charges p+p{margin-top:8px}
+ .solutions-dialer .sc-quote{width:100%;min-height:48px}
+ .sc-rates{grid-template-columns:1fr;gap:7px}
+ .sc-rates>div{flex-direction:row;justify-content:space-between;flex-wrap:wrap}
+ .sc-actions{flex-direction:column;align-items:stretch;gap:13px}
+ .sc-consent{font-size:14px}
+ .sc-consent strong{font-size:15px}
+ .solutions-dialer .sc-consent [role=checkbox]{width:23px;height:23px}
+ .solutions-dialer .sc-start{width:100%;min-height:52px;white-space:normal}
+ .solutions-dialer .sc-foot{font-size:12px}
+ .solutions-dialer .sc-alert,.solutions-dialer .sc-warning{overflow-wrap:anywhere}
+}
+@container (max-width:365px){
+ .sc-hero{padding:16px 12px}
+ .sc-hero-icon{width:34px;height:34px;border-radius:9px}
+ .solutions-dialer .sc-hero h2{font-size:20px}
+ .solutions-dialer .sc-hero-title p{font-size:12px}
+ .sc-content{padding:12px}
+ .sc-participants:not(.sc-active-participants) .sc-card{padding:12px 9px;grid-template-columns:27px minmax(0,1fr);gap:0 7px}
+ .sc-step{width:26px;height:26px;font-size:12px}
+ .sc-phone-input>span{padding:0 7px;font-size:14px}
+ .solutions-dialer .sc-phone-input input{padding:8px}
+ .sc-flow{font-size:11px}
+}
