@@ -5,7 +5,7 @@ import { db, pool, phoneNumbersTable } from "@workspace/db";
 import twilio from "twilio";
 import {
   SOLUTIONS_COMPANY_ID, SOLUTIONS_LINE_ID, MAX_SECONDS, RING_SECONDS, MAX_CANADIAN_ATTEMPTS,
-  normalizeConferencePhone, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches,
+  normalizeConferencePhone, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches, finishedConference,
 } from "../lib/solutions-conference-policy";
 
 const router = Router();
@@ -150,6 +150,11 @@ router.get(PATH, (req,res) => handle(req,res,async () => {
     const callerId = s?.callerId || "";
     if (!s || s.ended) return {callerId, line:line.number, session:null, enabled:enabled(), maxSeconds:MAX_SECONDS};
     const status = await snapshot(client,s);
+    if (finishedConference(status.statuses, !!status.conference, [s.host,s.lebanon,s.canada].some(leg=>!!leg?.unknown))) {
+      s.ended = true;
+      await store.save(s);
+      return {callerId:s.callerId,line:line.number,session:null,enabled:enabled(),maxSeconds:MAX_SECONDS};
+    }
     return {callerId:s.callerId,line:s.line,session:publicSession(s,status.statuses),enabled:enabled(),maxSeconds:MAX_SECONDS};
   });
 }));

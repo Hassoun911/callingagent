@@ -9,10 +9,16 @@ export function normalizeConferencePhone(value: unknown, country: "CA" | "LB"): 
   if (typeof value !== "string" || !/^[+\d\s().-]+$/.test(value)) return null;
   let number = value.trim().replace(/[\s().-]/g, "");
   if (country === "CA" && /^\d{10}$/.test(number)) number = "+1" + number;
+  if (country === "CA" && /^1\d{10}$/.test(number)) number = "+" + number;
   if (country === "LB" && /^00961/.test(number)) number = "+" + number.slice(2);
-  // Require full international numbers for Lebanon. Limit the pilot to Canadian
-  // geographic area codes; actual termination and rates are determined by Twilio.
-  if (country === "LB") return /^\+961[1-9]\d{6,7}$/.test(number) ? number : null;
+  // Accept local Lebanese numbers with an optional national trunk zero as well
+  // as full international numbers. Country/validity are checked using Basic Lookup.
+  if (country === "LB") {
+    if (/^0[1-9]\d{6,7}$/.test(number)) number = number.slice(1);
+    if (/^[1-9]\d{6,7}$/.test(number)) number = "+961" + number;
+    return /^\+961[1-9]\d{6,7}$/.test(number) ? number : null;
+  }
+  // Restrict the pilot to Canadian geographic area codes.
   if (!/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(number)) return null;
   const prefix = number.slice(2, 5);
   const canadian = new Set("204 226 236 249 250 257 263 289 306 343 354 365 367 368 382 403 416 418 428 431 437 438 450 468 474 506 514 519 548 579 581 584 587 604 613 639 647 672 683 705 709 742 753 778 780 782 807 819 825 867 873 879 902 905 942".split(" "));
@@ -39,4 +45,11 @@ export function rateAccepted(rate: number, confirmed: unknown): boolean {
 // Canada remains restricted by our area-code allowlist and free Basic Lookup.
 export function pricingRegionMatches(country: "CA" | "LB", lookupCountry: unknown, pricingCountry: unknown): boolean {
   return lookupCountry === country && (pricingCountry === country || (country === "CA" && pricingCountry === "US"));
+}
+
+// Release a finished callback only when all known legs are terminal and the
+// provider reports no live conference or unresolved call reservation.
+export function finishedConference(statuses: { host: string; lebanon: string; canada: string }, hasLiveConference: boolean, hasUnconfirmedLeg: boolean): boolean {
+  return !hasLiveConference && !hasUnconfirmedLeg && terminalCall(statuses.host) &&
+    [statuses.lebanon, statuses.canada].every(status => status === "not-called" || terminalCall(status));
 }

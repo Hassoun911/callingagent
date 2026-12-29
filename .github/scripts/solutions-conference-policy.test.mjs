@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
+import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
 
 test('Canadian geographical numbers only', () => {
   assert.equal(normalizeConferencePhone('(226) 555-0100','CA'),'+12265550100');
   assert.equal(normalizeConferencePhone('+1 514 555 0100','CA'),'+15145550100');
+  assert.equal(normalizeConferencePhone('15145550100','CA'),'+15145550100');
   assert.equal(normalizeConferencePhone('+1 819 555 0100','CA'),'+18195550100');
   for(const invalid of ['+12125550100','+19005550100','+18005550100','911','+12265550100;ext=1','client:host','+96171555000']) assert.equal(normalizeConferencePhone(invalid,'CA'),null);
 });
-test('Lebanese international format only', () => {
+test('Lebanese local and international formats', () => {
   assert.equal(normalizeConferencePhone('+961 71 555 000','LB'),'+96171555000');
   assert.equal(normalizeConferencePhone('00961 1 555 000','LB'),'+9611555000');
-  for(const invalid of ['71555000','+961071555000','+12265550100','+961','sip:xxx']) assert.equal(normalizeConferencePhone(invalid,'LB'),null);
+  assert.equal(normalizeConferencePhone('71 555 000','LB'),'+96171555000');
+  assert.equal(normalizeConferencePhone('01 555 000','LB'),'+9611555000');
+  assert.equal(normalizeConferencePhone('1 555 000','LB'),'+9611555000');
+  for(const invalid of ['7155','+961071555000','+12265550100','+961','sip:xxx']) assert.equal(normalizeConferencePhone(invalid,'LB'),null);
 });
 test('restricted to Solutions system administrators', () => {
   assert.equal(hasConferenceAccess('super_admin',3),true);
@@ -48,4 +52,15 @@ test('Canadian numbers may use US pricing region only with confirmed CA lookup',
   assert.equal(pricingRegionMatches('CA','LB','US'),false);
   assert.equal(pricingRegionMatches('LB','LB','LB'),true);
   assert.equal(pricingRegionMatches('LB','LB','US'),false);
+});
+
+test('finished callback resets only when every leg is definitive and no conference remains', () => {
+  const alone={host:'completed',lebanon:'not-called',canada:'not-called'};
+  assert.equal(finishedConference(alone,false,false),true);
+  assert.equal(finishedConference(alone,true,false),false);
+  assert.equal(finishedConference(alone,false,true),false);
+  assert.equal(finishedConference({...alone,host:'unconfirmed'},false,false),false);
+  assert.equal(finishedConference({...alone,lebanon:'connected'},false,false),false);
+  assert.equal(finishedConference({...alone,lebanon:'ringing'},false,false),false);
+  assert.equal(finishedConference({...alone,host:'no-answer',lebanon:'completed',canada:'failed'},false,false),true);
 });
