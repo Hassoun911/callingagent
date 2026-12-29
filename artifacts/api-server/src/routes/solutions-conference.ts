@@ -37,10 +37,14 @@ async function ownedLine() {
   return line;
 }
 
+async function geographyStatus(client: Client) {
+  const [canada, lebanon] = await Promise.all(["US","LB"].map(iso => client.voice.v1.dialingPermissions.countries(iso).fetch()));
+  return { canada: canada.lowRiskNumbersEnabled === true, lebanon: lebanon.lowRiskNumbersEnabled === true };
+}
 async function requireGeography(client: Client) {
-  const permissions = await Promise.all(["US","LB"].map(iso => client.voice.v1.dialingPermissions.countries(iso).fetch()));
-  if (permissions.some(country => !country.lowRiskNumbersEnabled))
-    throw new ConferenceError(409, "Canada and Lebanon must have low-risk voice dialing enabled in the existing Twilio account.");
+  const permissions = await geographyStatus(client);
+  if (!permissions.canada || !permissions.lebanon)
+    throw new ConferenceError(409, "Canada and Lebanon must have low-risk voice dialing enabled in the conference Twilio account.");
 }
 async function callerIdFor(client: Client, line: Awaited<ReturnType<typeof ownedLine>>, requested: unknown) {
   const owned = await client.incomingPhoneNumbers(line.twilioSid!).fetch();
@@ -180,8 +184,8 @@ router.post(PATH + "/check-caller-id", (req,res) => handle(req,res,async () => {
   const line = await ownedLine();
   const client = provider();
   const callerId = await callerIdFor(client,line,req.body?.callerId);
-  await requireGeography(client);
-  return { verified:true, callerId };
+  const permissions = await geographyStatus(client);
+  return { verified:true, callerId, permissions };
 }));
 
 router.post(PATH + "/start", (req,res) => handle(req,res,async () => {
