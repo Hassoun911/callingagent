@@ -40,6 +40,7 @@ export default function SolutionsConference() {
   const qc = useQueryClient();
   const [host,setHost] = useState("");
   const [callerId,setCallerId] = useState("");
+  const [manualCallerId,setManualCallerId] = useState(false);
   const [verifiedId,setVerifiedId] = useState("");
   const [permissions,setPermissions] = useState<{canada:boolean;lebanon:boolean}|null>(null);
   const [quote,setQuote] = useState<{role:Role;number:string;perMinute:number}|null>(null);
@@ -65,6 +66,10 @@ export default function SolutionsConference() {
   });
   const available=callerIds.data?.callerIds||[];
   const selectedAvailable=!callerIds.isError && available.some(x=>x.number===callerId);
+  const callerIdReady=manualCallerId ? /^[+\d\s().-]+$/.test(callerId)&&callerId.replace(/\D/g,"").length>=8&&callerId.replace(/\D/g,"").length<=15 : selectedAvailable;
+  function resetCallerId(next:string,manual:boolean) {
+    setCallerId(next);setManualCallerId(manual);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false);setError("");
+  }
   useEffect(()=>{
     if(!q.data||initialized.current)return;
     initialized.current=true;
@@ -77,7 +82,7 @@ export default function SolutionsConference() {
   const setupKey=JSON.stringify([callerId,host,lebanon,secondCountry,canada]);
   const quotedAll=allQuote?.key===setupKey;
   async function checkAllRates() {
-    setBusy(true);setError("");setAllQuote(null);setConfirmed(false);
+    setBusy(true);setError("");setAllQuote(null);setConfirmed(false);setVerifiedId("");setPermissions(null);
     try {
       const result=await api("/auto-quote",{callerId,host,lebanon,secondCountry,canada});
       if(result.secondCountry!==secondCountry)throw new Error("Country confirmation changed. Check rates again.");
@@ -122,10 +127,11 @@ export default function SolutionsConference() {
         <div className="sc-hero-right">
           {expanded&&q.data&&<div className="sc-caller">
             <div className="sc-caller-select-wrap"><p>Caller ID shown</p>
-              {s?<strong>{s.callerId}</strong>:<div className="sc-caller-select"><select aria-label="Outgoing caller ID" value={callerId} disabled={busy||callerIds.isLoading} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false)}}>
-                {!selectedAvailable&&<option value={callerId} disabled>{callerIds.isLoading?"Loading numbers…":callerId?formatCanadian(callerId)+" (check availability)":"Choose a number"}</option>}
+              {s?<strong>{s.callerId}</strong>:<div className="sc-caller-select"><select aria-label="Outgoing caller ID" value={manualCallerId?"__manual__":callerId} disabled={busy} onChange={e=>{if(e.target.value==="__manual__")resetCallerId("",true);else resetCallerId(e.target.value,false)}}>
+                {!manualCallerId&&!selectedAvailable&&<option value={callerId} disabled>{callerIds.isLoading?"Loading numbers…":callerId?formatCanadian(callerId)+" (check availability)":"Choose a number"}</option>}
                 {available.map(x=><option key={x.number} value={x.number}>{x.number} · {x.kind==="owned"?"Twilio":"Verified"}{x.label&&x.label.replace(/\D/g,"")!==x.number.replace(/\D/g,"")?" · "+x.label:""}</option>)}
-              </select><ChevronDown aria-hidden="true"/></div>}
+              <option value="__manual__">Enter manually…</option></select><ChevronDown aria-hidden="true"/></div>}
+              {!s&&manualCallerId&&<div className="sc-manual-caller"><input aria-label="Manual caller ID number" type="tel" autoComplete="tel" placeholder="Phone number or +country code" value={callerId} maxLength={32} disabled={busy} onChange={e=>resetCallerId(e.target.value,true)}/><span aria-live="polite">{verifiedId&&quotedAll?"Verified · "+verifiedId:"Check all rates to verify this number"}</span></div>}
             </div>
           </div>}
           <button type="button" className="sc-toggle" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded}>{expanded?"Hide":"Open"}</button>
@@ -139,7 +145,7 @@ export default function SolutionsConference() {
           {!s ? <>
             <div className="sc-id-details">
               <span>{callerIds.isLoading?"Loading available caller IDs…":callerIds.isError?"Could not load caller IDs. Refresh the list.":available.length+" authorized caller ID"+(available.length===1?"":"s")+" · Your callback number stays independent."}</span>
-              <div><button type="button" className="sc-edit" onClick={()=>callerIds.refetch()} disabled={callerIds.isFetching||busy}><RefreshCw aria-hidden="true"/> Refresh list</button><a className="sc-edit" href="https://help.twilio.com/articles/223180048-Adding-a-verified-outbound-caller-ID-with-Twilio" target="_blank" rel="noopener noreferrer">Verify another number ↗</a></div>
+              <div>{!manualCallerId&&<button type="button" className="sc-edit" onClick={()=>resetCallerId(callerId,true)} disabled={busy}>Enter caller ID manually</button>}<button type="button" className="sc-edit" onClick={()=>callerIds.refetch()} disabled={callerIds.isFetching||busy}><RefreshCw aria-hidden="true"/> Refresh list</button><a className="sc-edit" href="https://help.twilio.com/articles/223180048-Adding-a-verified-outbound-caller-ID-with-Twilio" target="_blank" rel="noopener noreferrer">Verify another number ↗</a></div>
             </div>
             <div className="sc-rowtitle"><h3>Participants</h3><span>01 / Setup</span></div>
             <div className="sc-participants">
@@ -171,8 +177,8 @@ export default function SolutionsConference() {
               <span><b>1</b>Add Canada</span>
             </div>
             <div className="sc-charges">
-              <div><h4>Call charges</h4><p>Check all three rates before starting. No charges until you place the call.</p></div>
-              <button type="button" className="sc-quote" disabled={busy||!selectedAvailable||!host.trim()||lebanon.trim().length<(secondCountry==="LB"?7:10)||canada.trim().length<10} onClick={checkAllRates}><Calculator aria-hidden="true"/> {busy?"Checking…":"Check all rates"}</button>
+              <div><h4>Call charges</h4><p>Check all three rates and your caller ID before starting. No charges until you place the call.</p></div>
+              <button type="button" className="sc-quote" disabled={busy||!callerIdReady||!host.trim()||lebanon.trim().length<(secondCountry==="LB"?7:10)||canada.trim().length<10} onClick={checkAllRates}><Calculator aria-hidden="true"/> {busy?"Checking…":"Check all rates"}</button>
               {quotedAll&&allQuote&&<div className="sc-rates" aria-live="polite">
                 <div><span>Your callback</span><strong>USD {allQuote.rates.host.toFixed(4)}/min</strong></div>
                 <div><span>{countryName(secondCountry)}</span><strong>USD {allQuote.rates.lebanon.toFixed(4)}/min</strong></div>
@@ -182,7 +188,7 @@ export default function SolutionsConference() {
             </div>
             <div className="sc-actions">
               <label className="sc-consent"><Checkbox checked={confirmed} disabled={!quotedAll} onCheckedChange={v=>setConfirmed(v===true)}/><span><strong>Approve rates after reviewing your quote.</strong><br/>I approve the first call to {formatCanadian(host)||"my phone"}, automatic dialing of {countryName(secondCountry)}, and Canada only after I press 1.</span></label>
-              <button type="button" className="sc-start" aria-label="Start automated conference" disabled={!ready||!selectedAvailable||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,secondCountry,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone aria-hidden="true"/>Start conference</button>
+              <button type="button" className="sc-start" aria-label="Start automated conference" disabled={!ready||!callerIdReady||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,secondCountry,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone aria-hidden="true"/>Start conference</button>
             </div>
           </> : s.auto ? <>
             <div className="rounded-xl bg-blue-500/5 border border-blue-500/30 p-4 text-base leading-relaxed space-y-2">
