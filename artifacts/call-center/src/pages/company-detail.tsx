@@ -391,7 +391,7 @@ export default function CompanyDetail() {
   const availableDigits = ["1","2","3","4","5","6","7","8","9"].filter(d => !usedDigits.includes(d) || d === extForm.digit);
 
   return (
-    <div className={`space-y-5 sm:space-y-6 w-full min-w-0 ${companyId === 3 && linkedNumbers.some(n => n.id === 1 && n.isActive && n.twilioSid) ? "max-w-6xl [&>*:not(.solutions-dialer)]:max-w-3xl [&>*:not(.solutions-dialer)]:mx-auto" : "max-w-3xl"}`}>
+    <div className={`space-y-5 sm:space-y-6 w-full min-w-0 ${companyId === 3 && linkedNumbers.some(n => n.id === 1 && n.isActive && n.twilioSid) ? "sc-company-page max-w-6xl [&>*:not(.solutions-dialer)]:max-w-3xl [&>*:not(.solutions-dialer)]:mx-auto" : "max-w-3xl"}`}>
       {/* Header */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <button onClick={() => navigate("/companies")} className="h-8 w-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-colors">
@@ -404,7 +404,7 @@ export default function CompanyDetail() {
             <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-secondary text-muted-foreground">{company.industry}</span>
           )}
         </div>
-        <Button className="order-3 w-full sm:order-none sm:w-auto gap-2 bg-emerald-600 text-white border border-emerald-700 shadow-sm font-bold hover:bg-emerald-700 hover:text-white focus-visible:ring-emerald-400 disabled:opacity-60 disabled:bg-emerald-800 disabled:text-white min-h-11 px-5" onClick={() => {
+        <Button className="sc-company-callout order-3 w-full sm:order-none sm:w-auto gap-2 bg-emerald-600 text-white border border-emerald-700 shadow-sm font-bold hover:bg-emerald-700 hover:text-white focus-visible:ring-emerald-400 disabled:opacity-60 disabled:bg-emerald-800 disabled:text-white min-h-11 px-5" onClick={() => {
           const preferredLine = linkedNumbers.find(n => !n.twilioSid && n.isActive);
           setCallOutLine(String(preferredLine?.id || ""));
           setCallOutAgent(preferredLine?.forwardTo || "");
@@ -417,7 +417,7 @@ export default function CompanyDetail() {
         </Button>
       </div>
 
-      <DualServiceStatus companyId={companyId}/>
+      <div className="sc-service-summary"><DualServiceStatus companyId={companyId}/></div>
       {companyId === 3 && linkedNumbers.some(n => n.id === 1 && n.isActive && n.twilioSid) && <SolutionsConference/>}
 
       {/* Full Access is a super-admin feature override, not a Stripe plan upgrade. */}

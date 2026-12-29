@@ -194,3 +194,76 @@
  .solutions-dialer .sc-phone-input input{padding:8px}
  .sc-flow{font-size:11px}
 }
+
+
+/* Solutions mobile workspace: one scroll surface, no passive service banners,
+   a compact dialer and square consent control. */
+.solutions-dialer .sc-consent [role="checkbox"]{
+ width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;
+ max-width:22px!important;max-height:22px!important;padding:0!important;flex:0 0 22px;
+ aspect-ratio:1;align-self:flex-start;margin:2px 0 0;border-radius:5px
+}
+.solutions-dialer .sc-consent [role="checkbox"] svg{width:16px;height:16px}
+@media(max-width:767px){
+ html:has(.sc-company-page),body:has(.sc-company-page){height:100%;overflow:hidden!important;min-width:0}
+ body:has(.sc-company-page) #root{height:100dvh;min-height:0;overflow:hidden}
+ main:has(.sc-company-page){min-height:0;max-height:100dvh}
+ main:has(.sc-company-page)>div:last-child{min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;padding:8px!important}
+ .sc-company-page>.sc-service-summary:not(:has([role="alert"])){display:none!important}
+ .sc-company-page .sc-company-callout:disabled{display:none!important}
+ .sc-company-page{--tw-space-y-reverse:0}
+ .sc-company-page>:not([hidden])~:not([hidden]){margin-top:12px}
+}
+@container(max-width:760px){
+ .sc-hero{padding:13px 12px;gap:9px 8px}
+ .sc-hero-icon{width:36px;height:36px;border-radius:10px}
+ .solutions-dialer .sc-hero h2{font-size:21px}
+ .solutions-dialer .sc-hero-title p{font-size:12px;line-height:1.25}
+ .sc-caller{padding:8px 10px}
+ .solutions-dialer .sc-caller p{margin-bottom:3px;font-size:11px}
+ .solutions-dialer .sc-caller-select select{min-height:44px}
+ .sc-content{padding:12px;gap:10px}
+ .sc-id-details{gap:5px;font-size:12px}
+ .sc-id-details>div{display:flex;flex-wrap:wrap;gap:5px}
+ .solutions-dialer .sc-id-details .sc-edit{flex:1 1 auto;min-height:40px;padding:5px 7px;font-size:12px}
+ .solutions-dialer .sc-id-details .sc-edit:first-child:nth-last-child(3){grid-column:auto}
+ .solutions-dialer .sc-rowtitle h3{font-size:20px}
+ .sc-participants{gap:7px}
+ .sc-participants:not(.sc-active-participants) .sc-card{padding:10px 10px;grid-template-columns:28px minmax(0,1fr);gap:0 8px;border-radius:10px}
+ .sc-step{width:27px;height:27px;border-radius:7px;font-size:12px}
+ .solutions-dialer .sc-card h4{font-size:17px;line-height:1.25}
+ .solutions-dialer .sc-cardmain>p{margin:2px 0 6px;font-size:12px;line-height:1.3}
+ .solutions-dialer .sc-cardmain>p.sc-hint{display:none}
+ .sc-phone-input{min-height:44px}
+ .solutions-dialer .sc-phone-input input{min-height:44px;height:44px;padding:7px 9px}
+ .sc-country-input{margin-bottom:5px}
+ .sc-country-input select{min-height:44px;padding-top:7px;padding-bottom:7px}
+ .solutions-dialer .sc-country-input svg{top:14px}
+ .sc-card-active .sc-phone-input{margin-top:0}
+ .sc-flow{padding:8px 5px;gap:4px;font-size:11px}
+ .sc-flow>span{flex-direction:row;gap:4px;line-height:1.25}
+ .solutions-dialer .sc-flow>span>svg{display:none}
+ .sc-flow b{min-width:19px;height:19px;font-size:12px}
+ .sc-charges{padding:10px 11px;gap:8px}
+ .solutions-dialer .sc-charges h4{font-size:18px;margin-bottom:2px}
+ .solutions-dialer .sc-charges p{font-size:13px;line-height:1.4}
+ .solutions-dialer .sc-charges p+p{margin-top:5px}
+ .solutions-dialer .sc-quote{min-height:44px;padding:10px 12px}
+ .sc-actions{gap:8px}
+ .sc-consent{align-items:flex-start;padding:9px 8px;border:1px solid var(--sc-border);border-radius:9px;gap:9px;font-size:13px;line-height:1.35;min-height:44px}
+ .sc-consent strong{font-size:14px;line-height:1.35}
+ .solutions-dialer .sc-start{min-height:48px;padding:11px 15px}
+ .solutions-dialer .sc-foot{font-size:11px;line-height:1.35;padding-top:9px}
+}
+@container(min-width:440px) and (max-width:760px){
+ .sc-cardmain:has(.sc-country-input){display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr);gap:0 7px;align-items:center}
+ .sc-cardmain:has(.sc-country-input)>h4,.sc-cardmain:has(.sc-country-input)>p{grid-column:1/-1}
+ .sc-cardmain:has(.sc-country-input) .sc-country-input{margin:0}
+}
+@container(max-width:365px){
+ .sc-content{padding:9px}
+ .sc-participants:not(.sc-active-participants) .sc-card{padding:9px 8px;grid-template-columns:25px minmax(0,1fr);gap:0 6px}
+ .sc-step{width:25px;height:25px}
+ .solutions-dialer .sc-hero h2{font-size:19px}
+ .sc-flow{font-size:10px}
+}
