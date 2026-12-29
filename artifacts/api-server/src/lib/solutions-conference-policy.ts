@@ -34,3 +34,9 @@ export function rateAccepted(rate: number, confirmed: unknown): boolean {
   return typeof confirmed === "number" && Number.isFinite(confirmed) &&
     Number.isFinite(rate) && rate >= 0 && rate <= 0.50 && confirmed >= rate && confirmed <= 0.50;
 }
+
+// Twilio Voice uses the US permission/pricing region for United States/Canada.
+// Canada remains restricted by our area-code allowlist and free Basic Lookup.
+export function pricingRegionMatches(country: "CA" | "LB", lookupCountry: unknown, pricingCountry: unknown): boolean {
+  return lookupCountry === country && (pricingCountry === country || (country === "CA" && pricingCountry === "US"));
+}
