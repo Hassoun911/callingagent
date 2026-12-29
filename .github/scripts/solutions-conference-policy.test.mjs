@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
+import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
 
 test('Canadian geographical numbers only', () => {
   assert.equal(normalizeConferencePhone('(226) 555-0100','CA'),'+12265550100');
@@ -39,4 +39,13 @@ test('requires an explicit current rate acceptance, and caps expensive legs', ()
   assert.equal(rateAccepted(0.6,0.6),false);
   assert.equal(rateAccepted(0.014,undefined),false);
   assert.equal(rateAccepted(0.014,"0.014"),false);
+});
+
+test('Canadian numbers may use US pricing region only with confirmed CA lookup', () => {
+  assert.equal(pricingRegionMatches('CA','CA','US'),true);
+  assert.equal(pricingRegionMatches('CA','CA','CA'),true);
+  assert.equal(pricingRegionMatches('CA','US','US'),false);
+  assert.equal(pricingRegionMatches('CA','LB','US'),false);
+  assert.equal(pricingRegionMatches('LB','LB','LB'),true);
+  assert.equal(pricingRegionMatches('LB','LB','US'),false);
 });
