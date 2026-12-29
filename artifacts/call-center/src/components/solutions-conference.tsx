@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Phone, PhoneOff, PhoneOutgoing, Users, Info, Loader2, Pencil, Calculator, ArrowRight } from "lucide-react";
+import { Phone, PhoneOff, PhoneOutgoing, Users, Info, Loader2, Calculator, ArrowRight, ChevronDown, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,22 +10,22 @@ import "./solutions-conference.css";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = BASE + "/api/companies/3/solutions-conference";
 type Role = "host" | "lebanon" | "canada";
+type SecondCountry = "LB"|"CA"|"US";
+type CallerIdOption={number:string;kind:"owned"|"verified";label:string};
+const countryName = (country:SecondCountry) => country==="LB"?"Lebanon":country==="CA"?"Canada":"United States";
 const localCanadian = (number: string) => number.replace(/^\+1(?=\d{10}$)/, "");
+const localSecond = (number:string,country:SecondCountry) => country==="LB"?number.replace(/^\+961(?=\d{7,8}$)/,""):localCanadian(number);
 const formatCanadian = (number:string) => {
   const digits=number.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"");
   return digits.length===10 ? digits.slice(0,3)+" "+digits.slice(3,6)+" "+digits.slice(6) : number;
-};
-const formatLebanon = (number:string) => {
-  const digits=number.replace(/\D/g,"").replace(/^961(?=\d{7,8}$)/,"").replace(/^0(?=\d{7,8}$)/,"");
-  return digits.length===8 ? "+961 "+digits.slice(0,2)+" "+digits.slice(2,5)+" "+digits.slice(5) : digits.length===7 ? "+961 "+digits.slice(0,1)+" "+digits.slice(1,4)+" "+digits.slice(4) : number;
 };
 type Conference = {
   id: string; callerId: string; started: number; maxSeconds: number;
   host: string; lebanon?: string; canada?: string;
   statuses: Record<Role,string>; canadianAttempts: number;
-  auto?: {stage:string;lebanon:string;canada:string;rates:Record<Role,number>;error?:string};
+  auto?: {stage:string;lebanon:string;secondCountry?:SecondCountry;canada:string;rates:Record<Role,number>;error?:string};
 };
-type Status = { callerId: string; line: string; enabled: boolean; maxSeconds: number; lastLebanon?:string; session: Conference | null };
+type Status = { callerId: string; line: string; enabled: boolean; maxSeconds: number; lastLebanon?:string; lastHost?:string; lastSecondCountry?:SecondCountry; session: Conference | null };
 
 async function api(path = "", payload?: object) {
   const response = await fetch(API + path, payload ? {
@@ -45,41 +45,42 @@ export default function SolutionsConference() {
   const [quote,setQuote] = useState<{role:Role;number:string;perMinute:number}|null>(null);
   const [allQuote,setAllQuote] = useState<{key:string;rates:Record<Role,number>}|null>(null);
   const [lebanon,setLebanon] = useState("");
-  const [differentHost,setDifferentHost] = useState(false);
+  const [secondCountry,setSecondCountry] = useState<SecondCountry>("LB");
   const [canada,setCanada] = useState("");
   const [confirmed,setConfirmed] = useState(false);
   const [liveConversation,setLiveConversation] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [expanded,setExpanded] = useState(true);
-  const [editCaller,setEditCaller] = useState(false);
-  const [editHost,setEditHost] = useState(false);
-  const [editLebanon,setEditLebanon] = useState(false);
+  const initialized=useRef(false);
   const q = useQuery<Status>({
     queryKey:["solutions-conference"], queryFn:()=>api(),
     refetchInterval:query=>query.state.data?.session ? 5000 : false,
     enabled:expanded, retry:false,
   });
   const s = q.data?.session;
+  const callerIds=useQuery<{callerIds:CallerIdOption[]}>({
+    queryKey:["solutions-caller-ids"], queryFn:()=>api("/caller-ids"),
+    enabled:expanded&&!!q.data&&!s, staleTime:30000, retry:false,
+  });
+  const available=callerIds.data?.callerIds||[];
+  const selectedAvailable=!callerIds.isError && available.some(x=>x.number===callerId);
   useEffect(()=>{
-    if(q.data?.callerId) {
-      setCallerId(previous=>previous||localCanadian(q.data!.callerId));
-      setHost(previous=>previous||localCanadian(q.data!.callerId));
-    }
-  },[q.data?.callerId]);
-  useEffect(()=>{if(q.data?.lastLebanon) setLebanon(previous=>previous||q.data!.lastLebanon!.replace(/^\+961(?=\d{7,8}$)/,""))},[q.data?.lastLebanon]);
-  async function checkCallerId() {
-    setBusy(true);setError("");setVerifiedId("");setPermissions(null);
-    try { const result=await api("/check-caller-id",{callerId}); setVerifiedId(result.callerId); setPermissions(result.permissions || null); if(!differentHost) {setHost(localCanadian(result.callerId));setQuote(null)} }
-    catch(err){setError(err instanceof Error?err.message:"Caller ID check failed.");}
-    finally{setBusy(false)}
-  }
-  const setupKey=JSON.stringify([callerId,host,lebanon,canada]);
+    if(!q.data||initialized.current)return;
+    initialized.current=true;
+    const country=q.data.lastSecondCountry||"LB";
+    setCallerId(q.data.callerId||"");
+    setHost(formatCanadian(q.data.lastHost||""));
+    setSecondCountry(country);
+    setLebanon(country==="LB"?localSecond(q.data.lastLebanon||"",country):formatCanadian(q.data.lastLebanon||""));
+  },[q.data]);
+  const setupKey=JSON.stringify([callerId,host,lebanon,secondCountry,canada]);
   const quotedAll=allQuote?.key===setupKey;
   async function checkAllRates() {
     setBusy(true);setError("");setAllQuote(null);setConfirmed(false);
     try {
-      const result=await api("/auto-quote",{callerId,host,lebanon,canada});
+      const result=await api("/auto-quote",{callerId,host,lebanon,secondCountry,canada});
+      if(result.secondCountry!==secondCountry)throw new Error("Country confirmation changed. Check rates again.");
       setVerifiedId(result.callerId);setPermissions({canada:true,lebanon:true});
       setAllQuote({key:setupKey,rates:result.rates});
     } catch(err){setError(err instanceof Error?err.message:"Could not verify all three numbers and rates.");}
@@ -95,6 +96,7 @@ export default function SolutionsConference() {
   const quoted = (role:Role,number:string)=>quote?.role===role&&quote.number===number;
   const rateLabel = (role:Role,number:string)=>quoted(role,number)?`USD $${quote!.perMinute.toFixed(4)}/min + conference fee`:"Check destination rate first.";
   const ready = !!q.data?.enabled && !busy && !q.isError;
+  const activeSecondCountry=s?.auto?.secondCountry||"LB";
   const connected = (role:Role)=>s?.statuses[role] === "connected";
   const connectedLabel = (role:Role)=> {
     const status = s?.statuses[role];
@@ -119,8 +121,12 @@ export default function SolutionsConference() {
         </div>
         <div className="sc-hero-right">
           {expanded&&q.data&&<div className="sc-caller">
-            <div><p>Caller ID shown</p><strong>{formatCanadian(s?.callerId||callerId)||"Not set"}</strong></div>
-            {!s&&<button type="button" className="sc-caller-edit" aria-label="Edit caller ID" aria-expanded={editCaller} onClick={()=>setEditCaller(x=>!x)}><Pencil aria-hidden="true"/></button>}
+            <div className="sc-caller-select-wrap"><p>Caller ID shown</p>
+              {s?<strong>{s.callerId}</strong>:<div className="sc-caller-select"><select aria-label="Outgoing caller ID" value={callerId} disabled={busy||callerIds.isLoading} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false)}}>
+                {!selectedAvailable&&<option value={callerId} disabled>{callerIds.isLoading?"Loading numbers…":callerId?formatCanadian(callerId)+" (check availability)":"Choose a number"}</option>}
+                {available.map(x=><option key={x.number} value={x.number}>{x.number} · {x.kind==="owned"?"Twilio":"Verified"}{x.label&&x.label.replace(/\D/g,"")!==x.number.replace(/\D/g,"")?" · "+x.label:""}</option>)}
+              </select><ChevronDown aria-hidden="true"/></div>}
+            </div>
           </div>}
           <button type="button" className="sc-toggle" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded}>{expanded?"Hide":"Open"}</button>
         </div>
@@ -131,28 +137,25 @@ export default function SolutionsConference() {
         {q.data&&<>
           {!q.data.enabled&&<p className="sc-warning">Calling is disabled until the conference service is activated. Existing AI and inbound routing remain unchanged.</p>}
           {!s ? <>
-            {(editCaller||!callerId)&&<div className="sc-edit-panel">
-              <Label htmlFor="conference-caller-id">Caller ID shown to others (+1 automatic)</Label>
-              <div className="sc-edit-line"><Input id="conference-caller-id" type="tel" placeholder="10-digit Canadian number" value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false);if(!differentHost)setHost(e.target.value)}}/><button type="button" className="sc-edit" onClick={()=>setEditCaller(false)}>Done</button></div>
-              <p>{verifiedId?"Verified by Twilio: "+verifiedId:"Your own verified Canadian number. Check all rates below to verify it."}</p>
-            </div>}
+            <div className="sc-id-details">
+              <span>{callerIds.isLoading?"Loading available caller IDs…":callerIds.isError?"Could not load caller IDs. Refresh the list.":available.length+" authorized caller ID"+(available.length===1?"":"s")+" · Your callback number stays independent."}</span>
+              <div><button type="button" className="sc-edit" onClick={()=>callerIds.refetch()} disabled={callerIds.isFetching||busy}><RefreshCw aria-hidden="true"/> Refresh list</button><a className="sc-edit" href="https://help.twilio.com/articles/223180048-Adding-a-verified-outbound-caller-ID-with-Twilio" target="_blank" rel="noopener noreferrer">Verify another number ↗</a></div>
+            </div>
             <div className="sc-rowtitle"><h3>Participants</h3><span>01 / Setup</span></div>
             <div className="sc-participants">
               <article className="sc-card">
-                <div className="sc-cardtop"><span className="sc-step">01</span><span className="sc-badge">{host?(host===localCanadian(q.data.callerId)?"Saved":"Entered"):"Not set"}</span></div>
-                <div className="sc-cardmain"><h4>Your phone</h4><p>Rings first</p><div className="sc-number">{formatCanadian(host)||"Enter number"}</div></div>
-                <button type="button" className="sc-edit" aria-expanded={editHost} onClick={()=>setEditHost(x=>!x)}><Pencil aria-hidden="true"/> {editHost?"Done":"Edit number"}</button>
-                {(editHost||!host)&&<div className="sc-card-edit">
-                  <Label htmlFor="conference-host">Callback phone (+1 automatic)</Label>
-                  <Input id="conference-host" type="tel" placeholder="10-digit Canadian number" readOnly={!differentHost} value={host} onChange={e=>{setHost(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
-                  <label className="sc-checkline"><Checkbox checked={differentHost} onCheckedChange={v=>{const next=v===true;setDifferentHost(next);if(!next)setHost(localCanadian(verifiedId||callerId));setAllQuote(null);setConfirmed(false)}}/>Use a different callback phone</label>
-                </div>}
+                <div className="sc-cardtop"><span className="sc-step">01</span><span className="sc-badge">{host?(host.replace(/\D/g,"")===localCanadian(q.data.lastHost||"").replace(/\D/g,"")?"Saved":"Entered"):"Not set"}</span></div>
+                <div className="sc-cardmain"><h4>Your phone</h4><p>Rings first · independent callback</p>
+                  <div className="sc-phone-input sc-direct-number"><span>+1</span><Input id="conference-host" aria-label="Your callback phone number" type="tel" placeholder="Your Canadian number" value={host} onChange={e=>{setHost(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>
+                  <p className="sc-hint">Tap the number to change it</p>
+                </div>
               </article>
               <article className="sc-card">
-                <div className="sc-cardtop"><span className="sc-step">02</span><span className="sc-badge">{lebanon?(lebanon===q.data.lastLebanon?.replace(/^\+961(?=\d{7,8}$)/,"")?"Saved":"Entered"):"Not set"}</span></div>
-                <div className="sc-cardmain"><h4>Lebanon</h4><p>Connects automatically</p><div className="sc-number">{formatLebanon(lebanon)||"Enter number"}</div></div>
-                <button type="button" className="sc-edit" aria-expanded={editLebanon} onClick={()=>setEditLebanon(x=>!x)}><Pencil aria-hidden="true"/> {editLebanon?"Done":"Edit number"}</button>
-                {(editLebanon||!lebanon)&&<div className="sc-card-edit"><Label htmlFor="conference-preview-lb">Lebanese number (+961 automatic)</Label><Input id="conference-preview-lb" type="tel" placeholder="Local Lebanese number" value={lebanon} onChange={e=>{setLebanon(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>}
+                <div className="sc-cardtop"><span className="sc-step">02</span><span className="sc-badge">{lebanon?(secondCountry===(q.data.lastSecondCountry||"LB")&&lebanon.replace(/\D/g,"")===localSecond(q.data.lastLebanon||"",secondCountry).replace(/\D/g,"")?"Saved":"Entered"):"Not set"}</span></div>
+                <div className="sc-cardmain"><h4>Second participant</h4><p>Connects automatically</p>
+                  <div className="sc-country-input"><select aria-label="Second participant country" value={secondCountry} onChange={e=>{const next=e.target.value as SecondCountry;setSecondCountry(next);setLebanon("");setAllQuote(null);setConfirmed(false)}}><option value="LB">Lebanon (+961)</option><option value="CA">Canada (+1)</option><option value="US">United States (+1)</option></select><ChevronDown aria-hidden="true"/></div>
+                  <div className="sc-phone-input sc-direct-number"><span>{secondCountry==="LB"?"+961":"+1"}</span><Input id="conference-preview-lb" aria-label="Second participant phone number" type="tel" placeholder="Enter phone number" value={lebanon} onChange={e=>{setLebanon(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>
+                </div>
               </article>
               <article className="sc-card sc-card-active">
                 <div className="sc-cardtop"><span className="sc-step">03</span><span className="sc-badge sc-badge-blue">{canada?"Number entered":"Enter number"}</span></div>
@@ -164,31 +167,31 @@ export default function SolutionsConference() {
             </div>
             <div className="sc-flow" aria-label="Conference call sequence">
               <span><Phone aria-hidden="true"/>Answer your phone</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
-              <span><Users aria-hidden="true"/>Talk to Lebanon</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
+              <span><Users aria-hidden="true"/>Talk to {countryName(secondCountry)}</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
               <span><b>1</b>Add Canada</span>
             </div>
             <div className="sc-charges">
               <div><h4>Call charges</h4><p>Check all three rates before starting. No charges until you place the call.</p></div>
-              <button type="button" className="sc-quote" disabled={busy||!callerId.trim()||!host.trim()||lebanon.trim().length<7||canada.trim().length<10} onClick={checkAllRates}><Calculator aria-hidden="true"/> {busy?"Checking…":"Check all rates"}</button>
+              <button type="button" className="sc-quote" disabled={busy||!selectedAvailable||!host.trim()||lebanon.trim().length<(secondCountry==="LB"?7:10)||canada.trim().length<10} onClick={checkAllRates}><Calculator aria-hidden="true"/> {busy?"Checking…":"Check all rates"}</button>
               {quotedAll&&allQuote&&<div className="sc-rates" aria-live="polite">
                 <div><span>Your callback</span><strong>USD {allQuote.rates.host.toFixed(4)}/min</strong></div>
-                <div><span>Lebanon</span><strong>USD {allQuote.rates.lebanon.toFixed(4)}/min</strong></div>
+                <div><span>{countryName(secondCountry)}</span><strong>USD {allQuote.rates.lebanon.toFixed(4)}/min</strong></div>
                 <div><span>Canada</span><strong>USD {allQuote.rates.canada.toFixed(4)}/min</strong></div>
                 <p>Three connected: <strong>USD {(allQuote.rates.host+allQuote.rates.lebanon+allQuote.rates.canada).toFixed(4)}/min</strong> + conference fees. Taxes and surcharges may apply.</p>
               </div>}
             </div>
             <div className="sc-actions">
-              <label className="sc-consent"><Checkbox checked={confirmed} disabled={!quotedAll} onCheckedChange={v=>setConfirmed(v===true)}/><span><strong>Approve rates after reviewing your quote.</strong><br/>I approve the first call to {formatCanadian(host)||"my phone"}, automatic Lebanon dialing, and Canada only after I press 1.</span></label>
-              <button type="button" className="sc-start" aria-label="Start automated conference" disabled={!ready||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone aria-hidden="true"/>Start conference</button>
+              <label className="sc-consent"><Checkbox checked={confirmed} disabled={!quotedAll} onCheckedChange={v=>setConfirmed(v===true)}/><span><strong>Approve rates after reviewing your quote.</strong><br/>I approve the first call to {formatCanadian(host)||"my phone"}, automatic dialing of {countryName(secondCountry)}, and Canada only after I press 1.</span></label>
+              <button type="button" className="sc-start" aria-label="Start automated conference" disabled={!ready||!selectedAvailable||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,secondCountry,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone aria-hidden="true"/>Start conference</button>
             </div>
           </> : s.auto ? <>
             <div className="rounded-xl bg-blue-500/5 border border-blue-500/30 p-4 text-base leading-relaxed space-y-2">
               <p className="text-xl font-bold">Automated conference</p>
-              <p>{s.auto.stage==="waiting-host"?"Answer your phone. Lebanon will dial automatically.":s.auto.stage==="waiting-lebanon"||s.auto.stage==="dialing-lebanon"?"Connecting Lebanon automatically…":s.auto.stage==="prompt-issued"?"Listen for the private prompt. Press 1 to call Canada, or 2 to continue without dialing.":s.auto.stage==="returning"?"Returning you to Lebanon…":s.auto.stage==="dialing-canada"||s.auto.stage==="waiting-canada"?"Connecting the Canadian participant…":s.auto.stage==="connected"?"All three lines are connected.":s.auto.stage==="paused"?"Canada not dialed. You can request the voice prompt again when ready.":s.auto.error||"Automatic calling stopped."}</p>
+              <p>{s.auto.stage==="waiting-host"?"Answer your phone. The second participant will be dialed automatically.":s.auto.stage==="waiting-lebanon"||s.auto.stage==="dialing-lebanon"?"Connecting the second participant automatically…":s.auto.stage==="prompt-issued"?"Listen for the private prompt. Press 1 to call Canada, or 2 to continue without dialing.":s.auto.stage==="returning"?"Returning you to the second participant…":s.auto.stage==="dialing-canada"||s.auto.stage==="waiting-canada"?"Connecting the Canadian participant…":s.auto.stage==="connected"?"All three lines are connected.":s.auto.stage==="paused"?"Canada not dialed. You can request the voice prompt again when ready.":s.auto.error||"Automatic calling stopped."}</p>
               {s.auto.error&&s.auto.stage!=="error"&&<p className="text-destructive">{s.auto.error}</p>}
             </div>
             <div className="sc-participants sc-active-participants">{(["host","lebanon","canada"] as const).map((role,i)=><div key={role} className="sc-card">
-              <div className="flex items-center justify-between gap-2"><h3 className="text-lg font-bold">{i+1}. {role==="host"?"Your phone":role==="lebanon"?"Lebanon":"Canadian participant"}</h3><span className={connected(role)?"rounded-full px-3 py-1 bg-emerald-500/15 text-sm font-bold text-emerald-700 dark:text-emerald-300":"rounded-full px-3 py-1 bg-muted text-sm font-bold text-muted-foreground"}>{connectedLabel(role)}</span></div>
+              <div className="flex items-center justify-between gap-2"><h3 className="text-lg font-bold">{i+1}. {role==="host"?"Your phone":role==="lebanon"?countryName(activeSecondCountry):"Canadian participant"}</h3><span className={connected(role)?"rounded-full px-3 py-1 bg-emerald-500/15 text-sm font-bold text-emerald-700 dark:text-emerald-300":"rounded-full px-3 py-1 bg-muted text-sm font-bold text-muted-foreground"}>{connectedLabel(role)}</span></div>
               <p className="text-lg font-semibold tabular-nums">{role==="host"?s.host:role==="lebanon"?s.auto!.lebanon:s.auto!.canada}</p>
             </div>)}</div>
             {s.auto.stage==="paused"&&connected("host")&&connected("lebanon")&&!s.canada&&<Button variant="outline" disabled={busy} onClick={()=>act("/auto-prompt",{sessionId:s.id})}>Play press-1 prompt again</Button>}

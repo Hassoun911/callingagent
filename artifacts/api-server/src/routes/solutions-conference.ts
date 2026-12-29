@@ -5,7 +5,7 @@ import { db, pool, phoneNumbersTable } from "@workspace/db";
 import twilio from "twilio";
 import {
   SOLUTIONS_COMPANY_ID, SOLUTIONS_LINE_ID, MAX_SECONDS, RING_SECONDS, MAX_CANADIAN_ATTEMPTS,
-  normalizeConferencePhone, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, PROMPT_TIMEOUT_MS, type AutoStage,
+  normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, type SecondCountry, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, PROMPT_TIMEOUT_MS, type AutoStage,
 } from "../lib/solutions-conference-policy";
 
 const router = Router();
@@ -17,7 +17,7 @@ type Role = "host" | "lebanon" | "canada";
 type Leg = { number: string; sid?: string; unknown?: boolean };
 type Rates = Record<Role, number>;
 type AutoPlan = {
-  lebanon: string; canada: string; rates: Rates; stage: AutoStage;
+  lebanon: string; secondCountry?: SecondCountry; canada: string; rates: Rates; stage: AutoStage;
   bothSince?: number; promptNonce?: string; promptedAt?: number; digitApproved?: boolean; error?: string;
 };
 type Session = {
@@ -48,22 +48,31 @@ async function geographyStatus(client: Client) {
   const [canada, lebanon] = await Promise.all(["US","LB"].map(iso => client.voice.v1.dialingPermissions.countries(iso).fetch()));
   return { canada: canada.lowRiskNumbersEnabled === true, lebanon: lebanon.lowRiskNumbersEnabled === true };
 }
-async function requireGeography(client: Client) {
+async function requireGeography(client: Client, secondCountry:SecondCountry="LB") {
   const permissions = await geographyStatus(client);
-  if (!permissions.canada || !permissions.lebanon)
-    throw new ConferenceError(409, "Canada and Lebanon must have low-risk voice dialing enabled in the conference Twilio account.");
+  if (!permissions.canada || (secondCountry==="LB"&&!permissions.lebanon))
+    throw new ConferenceError(409, "Low-risk voice dialing must be enabled for the selected destinations.");
+}
+async function assertOwnedSolutionsLine(client:Client,line:Awaited<ReturnType<typeof ownedLine>>) {
+  const owned = await client.incomingPhoneNumbers(line.twilioSid!).fetch();
+  if (owned.phoneNumber !== line.number || owned.accountSid !== process.env.TWILIO_ACCOUNT_SID || owned.capabilities?.voice !== true)
+    throw new ConferenceError(409,"Twilio line ownership could not be verified.");
+  return owned;
 }
 async function callerIdFor(client: Client, line: Awaited<ReturnType<typeof ownedLine>>, requested: unknown) {
-  const owned = await client.incomingPhoneNumbers(line.twilioSid!).fetch();
-  if (owned.phoneNumber !== line.number) throw new ConferenceError(409, "Twilio line ownership could not be verified.");
-  const override = normalizeConferencePhone(requested, "CA");
-  if (!override) throw new ConferenceError(400, "Enter the Canadian caller ID that you own.");
-  const lookup = await client.lookups.v2.phoneNumbers(override).fetch();
-  if (!lookup.valid || lookup.countryCode !== "CA") throw new ConferenceError(409, "The caller ID must be a valid Canadian number.");
-  if (override === line.number) return line.number;
-  const verified = await client.outgoingCallerIds.list({ phoneNumber: override, limit: 1 });
-  if (!verified.some(item => item.phoneNumber === override))
-    throw new ConferenceError(409, "The configured caller ID must first be verified with Twilio.");
+  const owned = await assertOwnedSolutionsLine(client,line);
+  const override=normalizeCallerId(requested);
+  if(!override) throw new ConferenceError(400,"Choose an authorized caller ID.");
+  const account=owned.accountSid;
+  // Exact matching prevents wildcard filtering or unverified requested IDs from passing.
+  const [incoming,verified]=override===line.number ? [[owned],[]] : await Promise.all([
+    client.incomingPhoneNumbers.list({phoneNumber:override,limit:10}),
+    client.outgoingCallerIds.list({phoneNumber:override,limit:10}),
+  ]);
+  if(!collectCallerIds(incoming,verified,account).some(item=>item.number===override))
+    throw new ConferenceError(409,"Choose a voice-capable number owned by this Twilio account or a verified outgoing caller ID.");
+  const lookup=await client.lookups.v2.phoneNumbers(override).fetch();
+  if(!lookup.valid) throw new ConferenceError(409,"The selected caller ID is not valid.");
   return override;
 }
 
@@ -124,7 +133,7 @@ function publicSession(s: Session, statuses?: Record<Role,string>) {
   return { id: s.id, callerId: s.callerId, started: s.started, maxSeconds: MAX_SECONDS, ended: !!s.ended,
     host: s.host.number, lebanon: s.lebanon?.number, canada: s.canada?.number,
     statuses: statuses ?? {host:"queued",lebanon:"not-called",canada:"not-called"}, canadianAttempts: s.canadianAttempts,
-    auto: s.auto ? { stage:s.auto.stage, lebanon:s.auto.lebanon, canada:s.auto.canada, rates:s.auto.rates, error:s.auto.error } : undefined };
+    auto: s.auto ? { stage:s.auto.stage, lebanon:s.auto.lebanon, secondCountry:s.auto.secondCountry||"LB", canada:s.auto.canada, rates:s.auto.rates, error:s.auto.error } : undefined };
 }
 function authorize(req: Request, res: Response): boolean {
   if (!req.isAuthenticated?.() || !req.user) { res.status(401).json({error:"Sign in first."}); return false; }
@@ -155,20 +164,33 @@ router.get(PATH, (req,res) => handle(req,res,async () => {
   const client = provider();
   return withLock(async store => {
     const s = await store.read();
-    const callerId = s?.callerId || normalizeConferencePhone(process.env.SOLUTIONS_CONFERENCE_DEFAULT_CALLER_ID,"CA") || "";
+    const callerId = s?.callerId || normalizeCallerId(process.env.SOLUTIONS_CONFERENCE_DEFAULT_CALLER_ID) || "";
+    const lastHost = s?.host?.number || normalizeConferencePhone(process.env.SOLUTIONS_CONFERENCE_DEFAULT_CALLBACK_PHONE,"CA") || normalizeConferencePhone(process.env.SOLUTIONS_CONFERENCE_DEFAULT_CALLER_ID,"CA") || "";
+    const lastSecondCountry = s?.auto?.secondCountry || "LB";
     const lastLebanon = s?.auto?.lebanon || s?.lebanon?.number || normalizeConferencePhone(process.env.SOLUTIONS_CONFERENCE_DEFAULT_LEBANON,"LB") || "";
-    if (!s || s.ended) return {callerId,lastLebanon,line:line.number,session:null,enabled:enabled(),maxSeconds:MAX_SECONDS};
+    if (!s || s.ended) return {callerId,lastHost,lastLebanon,lastSecondCountry,line:line.number,session:null,enabled:enabled(),maxSeconds:MAX_SECONDS};
     const status = await snapshot(client,s);
     if (finishedConference(status.statuses, !!status.conference, [s.host,s.lebanon,s.canada].some(leg=>!!leg?.unknown))) {
       s.ended = true;
       await store.save(s);
-      return {callerId:s.callerId,lastLebanon,line:line.number,session:null,enabled:enabled(),maxSeconds:MAX_SECONDS};
+      return {callerId:s.callerId,lastHost,lastLebanon,lastSecondCountry,line:line.number,session:null,enabled:enabled(),maxSeconds:MAX_SECONDS};
     }
-    return {callerId:s.callerId,lastLebanon,line:s.line,session:publicSession(s,status.statuses),enabled:enabled(),maxSeconds:MAX_SECONDS};
+    return {callerId:s.callerId,lastHost,lastLebanon,lastSecondCountry,line:s.line,session:publicSession(s,status.statuses),enabled:enabled(),maxSeconds:MAX_SECONDS};
   });
 }));
 
-async function rateFor(client: Client, number: string, from: string, country: "CA"|"LB") {
+router.get(PATH + "/caller-ids", (req,res) => handle(req,res,async () => {
+  const line=await ownedLine();
+  const client=provider();
+  const own=await assertOwnedSolutionsLine(client,line);
+  const [incoming,verified]=await Promise.all([
+    client.incomingPhoneNumbers.list({limit:1000,pageSize:100}),
+    client.outgoingCallerIds.list({limit:1000,pageSize:100}),
+  ]);
+  return {callerIds:collectCallerIds([own,...incoming],verified,own.accountSid)};
+}));
+
+async function rateFor(client: Client, number: string, from: string, country: SecondCountry) {
   // Basic Lookup is free (no paid Fields). Pricing returns US for Canadian
   // numbers, so independently verify the destination before allowing it.
   const lookup = await client.lookups.v2.phoneNumbers(number).fetch();
@@ -210,15 +232,17 @@ async function getAutoQuote(body: Record<string,unknown>) {
   const client = provider();
   const callerId = await callerIdFor(client,line,body.callerId);
   const host = normalizeConferencePhone(body.host,"CA");
-  const lebanon = normalizeConferencePhone(body.lebanon,"LB");
+  const secondCountry=parseSecondCountry(body.secondCountry);
+  if(!secondCountry) throw new ConferenceError(400,"Choose Lebanon, Canada or United States for participant two.");
+  const lebanon = normalizeConferencePhone(body.lebanon,secondCountry);
   const canada = normalizeConferencePhone(body.canada,"CA");
   if (!host || !lebanon || !canada || !distinctConferenceTargets(host,line.number,callerId,lebanon,canada))
     throw new ConferenceError(400,"Enter your callback and two different valid participant numbers. The third caller must not be your own or Solutions number.");
-  await requireGeography(client);
+  await requireGeography(client,secondCountry);
   const [hostRate,lebanonRate,canadaRate] = await Promise.all([
-    rateFor(client,host,line.number,"CA"),rateFor(client,lebanon,callerId,"LB"),rateFor(client,canada,callerId,"CA")
+    rateFor(client,host,line.number,"CA"),rateFor(client,lebanon,callerId,secondCountry),rateFor(client,canada,callerId,"CA")
   ]);
-  return {line,client,callerId,host,lebanon,canada,rates:{host:hostRate,lebanon:lebanonRate,canada:canadaRate}};
+  return {line,client,callerId,host,lebanon,secondCountry,canada,rates:{host:hostRate,lebanon:lebanonRate,canada:canadaRate}};
 }
 const remainingSeconds = (s: Session) => Math.max(1,Math.floor((s.started + MAX_SECONDS*1000-Date.now())/1000));
 function addAutoHostConference(twiml: twilio.twiml.VoiceResponse, s: Session, label: string) {
@@ -229,7 +253,7 @@ function addAutoHostConference(twiml: twilio.twiml.VoiceResponse, s: Session, la
 }
 function hostJoinXml(s: Session, initial = false) {
   const twiml = new twilio.twiml.VoiceResponse();
-  if(initial) twiml.say("Solutions conference. Please tell everyone who is on this call. Lebanon will be called automatically.");
+  if(initial) twiml.say("Solutions conference. Please tell everyone who is on this call. The second participant will be called automatically.");
   addAutoHostConference(twiml,s,initial?"host":"host-return-"+(s.auto?.promptNonce||randomUUID()));
   return twiml.toString();
 }
@@ -237,7 +261,7 @@ function voiceConfirmUrl(id:string,nonce:string) {return VOICE_ORIGIN+"/api/solu
 function promptXml(s: Session) {
   const twiml = new twilio.twiml.VoiceResponse();
   const gather = twiml.gather({input:["dtmf"],numDigits:1,timeout:8,actionOnEmptyResult:true,method:"POST",action:voiceConfirmUrl(s.id,s.auto!.promptNonce!)});
-  gather.say("Lebanon is connected. Press 1 to call the Canadian participant now. Press 2 to continue talking without calling.");
+  gather.say("The second participant is connected. Press 1 to call the Canadian participant now. Press 2 to continue talking without calling.");
   // If Twilio ever continues after Gather, a safe fallback returns the host
   // without approval. The worker will not call Canada.
   addAutoHostConference(twiml,s,"host-fallback-"+s.auto!.promptNonce);
@@ -245,7 +269,7 @@ function promptXml(s: Session) {
 }
 router.post(PATH+"/auto-quote",(req,res)=>handle(req,res,async()=>{
   const q=await getAutoQuote(req.body||{});
-  return {callerId:q.callerId,host:q.host,lebanon:q.lebanon,canada:q.canada,rates:q.rates,currency:"USD"};
+  return {callerId:q.callerId,host:q.host,lebanon:q.lebanon,secondCountry:q.secondCountry,canada:q.canada,rates:q.rates,currency:"USD"};
 }));
 let nextWorkerCheck=0;
 router.post(PATH+"/auto-start",(req,res)=>handle(req,res,async()=>{
@@ -259,7 +283,7 @@ router.post(PATH+"/auto-start",(req,res)=>handle(req,res,async()=>{
       if(!rateAccepted(q.rates[role],req.body?.confirmedRates?.[role])) throw new ConferenceError(409,"A call rate changed. Check all rates again.");
     const id=randomUUID();
     const s:Session={id,name:"ca-solutions-"+id,callerId:q.callerId,line:q.line.number,host:{number:q.host,unknown:true},
-      canadianAttempts:0,started:Date.now(),auto:{lebanon:q.lebanon,canada:q.canada,rates:q.rates,stage:"waiting-host"}};
+      canadianAttempts:0,started:Date.now(),auto:{lebanon:q.lebanon,secondCountry:q.secondCountry,canada:q.canada,rates:q.rates,stage:"waiting-host"}};
     await store.save(s);
     try {
       const call=await q.client.calls.create({from:s.line,to:s.host.number,twiml:hostJoinXml(s,true),timeout:RING_SECONDS,timeLimit:MAX_SECONDS,record:false});
@@ -283,9 +307,9 @@ async function autoDial(client:Client,s:Session,store:Store,role:"lebanon"|"cana
   if(s[role] || (role==="canada" && (!a.digitApproved || s.canadianAttempts>=MAX_CANADIAN_ATTEMPTS))) return;
   const line=await ownedLine();
   if(line.number!==s.line || await callerIdFor(client,line,s.callerId)!==s.callerId) return markAutoError(s,store,"Caller ID or Solutions line changed. End the conference.");
-  await requireGeography(client);
+  await requireGeography(client,a.secondCountry||"LB");
   const number=a[role];
-  if(!rateAccepted(await rateFor(client,number,s.callerId,role==="lebanon"?"LB":"CA"),a.rates[role]))
+  if(!rateAccepted(await rateFor(client,number,s.callerId,role==="lebanon"?(a.secondCountry||"LB"):"CA"),a.rates[role]))
     return markAutoError(s,store,"The destination rate changed. End and check current rates; no unapproved call was placed.");
   const status=await snapshot(client,s);
   if(!status.conference||!canDialNext(role,status.joined)) return;
@@ -379,7 +403,7 @@ async function automaticTick(s:Session,store:Store) {
   }
   if(a.stage==="waiting-lebanon") {
     if(terminalCall(status.statuses.lebanon)) {
-      await markAutoError(s,store,"Lebanon did not stay connected. No third call was placed.");return;
+      await markAutoError(s,store,"The second participant did not stay connected. No third call was placed.");return;
     }
     if(status.joined.host&&status.joined.lebanon&&!a.bothSince){a.bothSince=Date.now();await store.save(s);}
     else if((!status.joined.host||!status.joined.lebanon)&&a.bothSince){delete a.bothSince;await store.save(s);}

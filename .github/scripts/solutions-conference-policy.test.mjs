@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
+import { normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
 
 test('Canadian geographical numbers only', () => {
   assert.equal(normalizeConferencePhone('(226) 555-0100','CA'),'+12265550100');
@@ -89,4 +89,33 @@ test("automatic sequence waits for each connected leg and exact press 1",()=>{
     assert.equal(nextAutomaticAction(stage,both,0,100000,true),"wait");
   for(const digit of ["2","","0","11",1,null,undefined])assert.equal(digitAuthorizesThird(digit),false);
   assert.equal(digitAuthorizesThird("1"),true);
+});
+
+test("second slot accepts explicit Lebanon, Canada or US; old clients default to Lebanon",()=>{
+  assert.equal(parseSecondCountry(undefined),"LB");
+  for(const x of ["LB","CA","US"])assert.equal(parseSecondCountry(x),x);
+  for(const x of ["GB","",null,"us",123])assert.equal(parseSecondCountry(x),null);
+  assert.equal(normalizeConferencePhone("2125550100","US"),"+12125550100");
+  assert.equal(normalizeConferencePhone("1 212 555 0100","US"),"+12125550100");
+  assert.equal(normalizeConferencePhone("2125550100","CA"),null);
+  assert.equal(normalizeConferencePhone("+96171555000","US"),null);
+  assert.equal(pricingRegionMatches("US","US","US"),true);
+  assert.equal(pricingRegionMatches("US","CA","US"),false);
+  assert.equal(pricingRegionMatches("US","GB","US"),false);
+  assert.equal(pricingRegionMatches("US","US","CA"),false);
+});
+test("caller ID syntax is separate from destination rules",()=>{
+  assert.equal(normalizeCallerId("212 555 0100"),"+12125550100");
+  assert.equal(normalizeCallerId("+1 800 555 0100"),"+18005550100");
+  assert.equal(normalizeCallerId("+44 20 7946 0958"),"+442079460958");
+  for(const x of ["",null,"911","sip:x","+12265550100;ext=1","++12265550100","+0123456789","+1234567890123456"])assert.equal(normalizeCallerId(x),null);
+});
+test("inventory authorizes only exact account-owned voice or verified IDs, deduplicated",()=>{
+  const account="AC-test", rec=(phoneNumber,extra={})=>({phoneNumber,accountSid:account,capabilities:{voice:true},friendlyName:"Test",...extra});
+  const owned=[rec("+12265550100"),rec("+12125550100"),rec("+18005550100",{capabilities:{voice:false}}),rec("+15145550100",{accountSid:"AC-other"}),rec("2265550101")];
+  const verified=[rec("+12265550100"),rec("+442079460958"),rec("+15145550100",{accountSid:"AC-other"}),rec("not a number")];
+  const rows=collectCallerIds(owned,verified,account);
+  assert.deepEqual(rows.map(x=>[x.number,x.kind]),[["+12125550100","owned"],["+12265550100","owned"],["+442079460958","verified"]]);
+  assert.equal(rows.some(x=>x.number==="+18005550100"),false);
+  assert.equal(rows.some(x=>x.number==="+15145550100"),false);
 });

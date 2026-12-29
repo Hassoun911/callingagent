@@ -102,3 +102,23 @@
  .sc-actions{flex-direction:column;align-items:stretch}.solutions-dialer .sc-start{width:100%}.sc-consent{font-size:12px}.sc-consent strong{font-size:13px}.solutions-dialer .sc-foot{font-size:11px}
 }
 @container (max-width:335px){.sc-participants:not(.sc-active-participants) .sc-card{grid-template-columns:32px minmax(0,1fr)}.sc-participants:not(.sc-active-participants) .sc-card .sc-edit{grid-column:2;grid-row:2;margin-top:6px}.sc-cardmain .sc-number{font-size:18px}.solutions-dialer .sc-hero h2{font-size:19px}.sc-flow{font-size:10px}}
+
+/* Direct edit fields and independent carrier-authorized caller-ID selector. */
+.sc-caller{min-width:0;width:min(325px,34cqi)}
+.sc-caller-select-wrap{width:100%;min-width:0}
+.sc-caller-select{position:relative;width:100%;min-width:0}
+.sc-caller-select select{appearance:none;display:block;width:100%;min-height:34px;font:inherit;font-size:17px;font-weight:800;color:#fff;border:0;background:#172e55;padding:4px 26px 3px 0;outline:none;text-overflow:ellipsis}
+.sc-caller-select select:focus-visible{outline:2px solid #8eb4ff;outline-offset:2px;border-radius:4px}
+.sc-caller-select select option{background:#fff;color:#0b1930;font-size:14px;font-weight:600}
+.solutions-dialer .sc-caller-select svg{position:absolute;right:1px;top:8px;color:#c7dcff;pointer-events:none;width:18px;height:18px}
+.sc-id-details{margin-top:-4px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--sc-muted);font-size:12px;line-height:1.5}
+.sc-id-details>div{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.solutions-dialer .sc-id-details .sc-edit{font-size:12px;text-decoration:none}
+.solutions-dialer .sc-id-details .sc-edit:disabled{opacity:.55}
+.sc-country-input{position:relative;margin-bottom:8px}
+.sc-country-input select{appearance:none;font:inherit;color:var(--sc-ink);background:var(--sc-base);border:1px solid var(--sc-border);border-radius:8px;padding:9px 27px 9px 10px;width:100%;min-height:41px;font-size:14px;font-weight:700}
+.solutions-dialer .sc-country-input svg{position:absolute;right:9px;top:12px;color:var(--sc-muted);width:16px;height:16px;pointer-events:none}
+.sc-direct-number{border-color:var(--sc-border)}
+.solutions-dialer .sc-direct-number input{font-size:19px;font-weight:800;letter-spacing:-.2px;font-variant-numeric:tabular-nums}
+@container(max-width:850px){.sc-participants:not(.sc-active-participants) .sc-card{grid-template-columns:37px minmax(0,1fr)}.sc-caller{width:min(290px,35cqi)}}
+@container(max-width:560px){.sc-caller{width:auto;flex:1}.sc-caller-select select{font-size:16px}.sc-id-details>div{gap:12px}.solutions-dialer .sc-direct-number input{font-size:17px}.sc-country-input select{font-size:14px}}

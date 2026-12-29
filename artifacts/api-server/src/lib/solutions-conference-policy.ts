@@ -5,11 +5,17 @@ export const MAX_SECONDS = 30 * 60;
 export const RING_SECONDS = 25;
 export const MAX_CANADIAN_ATTEMPTS = 3;
 
-export function normalizeConferencePhone(value: unknown, country: "CA" | "LB"): string | null {
+export type SecondCountry = "LB" | "CA" | "US";
+export function parseSecondCountry(value:unknown):SecondCountry|null {
+  if(value === undefined) return "LB";
+  return value === "LB" || value === "CA" || value === "US" ? value : null;
+}
+
+export function normalizeConferencePhone(value: unknown, country: SecondCountry): string | null {
   if (typeof value !== "string" || !/^[+\d\s().-]+$/.test(value)) return null;
   let number = value.trim().replace(/[\s().-]/g, "");
-  if (country === "CA" && /^\d{10}$/.test(number)) number = "+1" + number;
-  if (country === "CA" && /^1\d{10}$/.test(number)) number = "+" + number;
+  if (country !== "LB" && /^\d{10}$/.test(number)) number = "+1" + number;
+  if (country !== "LB" && /^1\d{10}$/.test(number)) number = "+" + number;
   if (country === "LB" && /^00961/.test(number)) number = "+" + number.slice(2);
   // Accept local Lebanese numbers with an optional national trunk zero as well
   // as full international numbers. Country/validity are checked using Basic Lookup.
@@ -20,6 +26,8 @@ export function normalizeConferencePhone(value: unknown, country: "CA" | "LB"): 
   }
   // Restrict the pilot to Canadian geographic area codes.
   if (!/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(number)) return null;
+  // US destinations must still pass authoritative Basic Lookup and USD rate checks.
+  if(country === "US") return number;
   const prefix = number.slice(2, 5);
   const canadian = new Set("204 226 236 249 250 257 263 289 306 343 354 365 367 368 382 403 416 418 428 431 437 438 450 468 474 506 514 519 548 579 581 584 587 604 613 639 647 672 683 705 709 742 753 778 780 782 807 819 825 867 873 879 902 905 942".split(" "));
   return canadian.has(prefix) ? number : null;
@@ -43,7 +51,7 @@ export function rateAccepted(rate: number, confirmed: unknown): boolean {
 
 // Twilio Voice uses the US permission/pricing region for United States/Canada.
 // Canada remains restricted by our area-code allowlist and free Basic Lookup.
-export function pricingRegionMatches(country: "CA" | "LB", lookupCountry: unknown, pricingCountry: unknown): boolean {
+export function pricingRegionMatches(country: SecondCountry, lookupCountry: unknown, pricingCountry: unknown): boolean {
   return lookupCountry === country && (pricingCountry === country || (country === "CA" && pricingCountry === "US"));
 }
 
@@ -67,3 +75,25 @@ export function nextAutomaticAction(stage: AutoStage, joined: {host:boolean;leba
   return "wait";
 }
 export function digitAuthorizesThird(digit: unknown): boolean { return digit === "1"; }
+
+export function normalizeCallerId(value:unknown):string|null {
+  if(typeof value !== "string" || !/^[+\d\s().-]+$/.test(value)) return null;
+  let number=value.trim().replace(/[\s().-]/g,"");
+  if(/^\d{10}$/.test(number)) number="+1"+number;
+  else if(/^1\d{10}$/.test(number)) number="+"+number;
+  return /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
+}
+type CallerSource = {phoneNumber?:unknown; accountSid?:unknown; capabilities?:{voice?:unknown}|null; friendlyName?:unknown};
+export type CallerIdOption = {number:string; kind:"owned"|"verified"; label:string};
+export function collectCallerIds(owned:CallerSource[],verified:CallerSource[],accountSid:string):CallerIdOption[] {
+  const options=new Map<string,CallerIdOption>();
+  for(const [kind,records] of [["owned",owned],["verified",verified]] as const) {
+    for(const record of records) {
+      const number=normalizeCallerId(record.phoneNumber);
+      if(record.accountSid!==accountSid || (kind==="owned"&&record.capabilities?.voice!==true) || !number || number!==record.phoneNumber || options.has(number)) continue;
+      const label=typeof record.friendlyName==="string" ? record.friendlyName.trim().slice(0,80) : "";
+      options.set(number,{number,kind,label});
+    }
+  }
+  return [...options.values()].sort((a,b)=>a.number.localeCompare(b.number));
+}
