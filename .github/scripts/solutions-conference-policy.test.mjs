@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
+import { normalizeConferencePhone, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
 
 test('Canadian geographical numbers only', () => {
   assert.equal(normalizeConferencePhone('(226) 555-0100','CA'),'+12265550100');
@@ -63,4 +63,30 @@ test('finished callback resets only when every leg is definitive and no conferen
   assert.equal(finishedConference({...alone,lebanon:'connected'},false,false),false);
   assert.equal(finishedConference({...alone,lebanon:'ringing'},false,false),false);
   assert.equal(finishedConference({...alone,host:'no-answer',lebanon:'completed',canada:'failed'},false,false),true);
+});
+
+test("automated targets may use the caller ID for the host but never for the third participant",()=>{
+  const h="+12265550100",l="+12265550101",lb="+96171555000",ca="+15145550100";
+  assert.equal(distinctConferenceTargets(h,l,h,lb,ca),true);
+  assert.equal(distinctConferenceTargets(l,l,h,lb,ca),false);
+  assert.equal(distinctConferenceTargets(h,l,h,lb,h),false);
+  assert.equal(distinctConferenceTargets(h,l,h,lb,l),false);
+  assert.equal(distinctConferenceTargets(h,l,"+12265550102",lb,"+12265550102"),false);
+});
+test("automatic sequence waits for each connected leg and exact press 1",()=>{
+  const none={host:false,lebanon:false,canada:false},host={...none,host:true},both={...host,lebanon:true};
+  assert.equal(nextAutomaticAction("waiting-host",none,undefined,0,false),"wait");
+  assert.equal(nextAutomaticAction("waiting-host",host,undefined,0,false),"dial-lebanon");
+  assert.equal(nextAutomaticAction("dialing-lebanon",host,undefined,0,false),"wait");
+  assert.equal(nextAutomaticAction("waiting-lebanon",host,0,100000,false),"wait");
+  assert.equal(nextAutomaticAction("waiting-lebanon",both,100,100+PROMPT_GRACE_MS-1,false),"wait");
+  assert.equal(nextAutomaticAction("waiting-lebanon",both,100,100+PROMPT_GRACE_MS,false),"prompt");
+  assert.equal(nextAutomaticAction("prompt-issued",both,0,100000,true),"wait");
+  assert.equal(nextAutomaticAction("returning",{...both,host:false},0,100000,true),"wait");
+  assert.equal(nextAutomaticAction("returning",both,0,100000,false),"pause");
+  assert.equal(nextAutomaticAction("returning",both,0,100000,true),"dial-canada");
+  for(const stage of ["paused","dialing-canada","waiting-canada","connected","error"])
+    assert.equal(nextAutomaticAction(stage,both,0,100000,true),"wait");
+  for(const digit of ["2","","0","11",1,null,undefined])assert.equal(digitAuthorizesThird(digit),false);
+  assert.equal(digitAuthorizesThird("1"),true);
 });

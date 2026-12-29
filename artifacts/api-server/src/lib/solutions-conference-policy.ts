@@ -53,3 +53,17 @@ export function finishedConference(statuses: { host: string; lebanon: string; ca
   return !hasLiveConference && !hasUnconfirmedLeg && terminalCall(statuses.host) &&
     [statuses.lebanon, statuses.canada].every(status => status === "not-called" || terminalCall(status));
 }
+
+export type AutoStage = "waiting-host" | "dialing-lebanon" | "waiting-lebanon" | "prompt-issued" | "returning" | "paused" | "dialing-canada" | "waiting-canada" | "connected" | "error";
+export function distinctConferenceTargets(host: string, line: string, callerId: string, lebanon: string, canada: string): boolean {
+  return host !== line && lebanon !== canada && ![host,line,callerId].includes(lebanon) && ![host,line,callerId].includes(canada);
+}
+export const PROMPT_GRACE_MS = 6000;
+export const PROMPT_TIMEOUT_MS = 45000;
+export function nextAutomaticAction(stage: AutoStage, joined: {host:boolean;lebanon:boolean;canada:boolean}, bothSince: number | undefined, now: number, digitApproved: boolean) {
+  if (stage === "waiting-host" && joined.host) return "dial-lebanon";
+  if (stage === "waiting-lebanon" && joined.host && joined.lebanon && !joined.canada && bothSince != null && now-bothSince >= PROMPT_GRACE_MS) return "prompt";
+  if (stage === "returning" && joined.host && joined.lebanon && !joined.canada) return digitApproved ? "dial-canada" : "pause";
+  return "wait";
+}
+export function digitAuthorizesThird(digit: unknown): boolean { return digit === "1"; }

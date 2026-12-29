@@ -14,8 +14,9 @@ type Conference = {
   id: string; callerId: string; started: number; maxSeconds: number;
   host: string; lebanon?: string; canada?: string;
   statuses: Record<Role,string>; canadianAttempts: number;
+  auto?: {stage:string;lebanon:string;canada:string;rates:Record<Role,number>;error?:string};
 };
-type Status = { callerId: string; line: string; enabled: boolean; maxSeconds: number; session: Conference | null };
+type Status = { callerId: string; line: string; enabled: boolean; maxSeconds: number; lastLebanon?:string; session: Conference | null };
 
 async function api(path = "", payload?: object) {
   const response = await fetch(API + path, payload ? {
@@ -33,6 +34,7 @@ export default function SolutionsConference() {
   const [verifiedId,setVerifiedId] = useState("");
   const [permissions,setPermissions] = useState<{canada:boolean;lebanon:boolean}|null>(null);
   const [quote,setQuote] = useState<{role:Role;number:string;perMinute:number}|null>(null);
+  const [allQuote,setAllQuote] = useState<{key:string;rates:Record<Role,number>}|null>(null);
   const [lebanon,setLebanon] = useState("");
   const [differentHost,setDifferentHost] = useState(false);
   const [canada,setCanada] = useState("");
@@ -53,11 +55,23 @@ export default function SolutionsConference() {
       setHost(previous=>previous||localCanadian(q.data!.callerId));
     }
   },[q.data?.callerId]);
+  useEffect(()=>{if(q.data?.lastLebanon) setLebanon(previous=>previous||q.data!.lastLebanon!.replace(/^\+961(?=\d{7,8}$)/,""))},[q.data?.lastLebanon]);
   async function checkCallerId() {
     setBusy(true);setError("");setVerifiedId("");setPermissions(null);
     try { const result=await api("/check-caller-id",{callerId}); setVerifiedId(result.callerId); setPermissions(result.permissions || null); if(!differentHost) {setHost(localCanadian(result.callerId));setQuote(null)} }
     catch(err){setError(err instanceof Error?err.message:"Caller ID check failed.");}
     finally{setBusy(false)}
+  }
+  const setupKey=JSON.stringify([callerId,host,lebanon,canada]);
+  const quotedAll=allQuote?.key===setupKey;
+  async function checkAllRates() {
+    setBusy(true);setError("");setAllQuote(null);setConfirmed(false);
+    try {
+      const result=await api("/auto-quote",{callerId,host,lebanon,canada});
+      setVerifiedId(result.callerId);setPermissions({canada:true,lebanon:true});
+      setAllQuote({key:setupKey,rates:result.rates});
+    } catch(err){setError(err instanceof Error?err.message:"Could not verify all three numbers and rates.");}
+    finally{setBusy(false);}
   }
   async function checkRate(role:Role,number:string) {
     setBusy(true);setError("");setQuote(null);
@@ -82,7 +96,7 @@ export default function SolutionsConference() {
     setBusy(true); setError("");
     try { await api(path,body); }
     catch(err) { setError(err instanceof Error ? err.message : "Conference request failed."); }
-    finally { setLiveConversation(false); setConfirmed(false); setQuote(null); await qc.invalidateQueries({queryKey:["solutions-conference"]});setBusy(false); }
+    finally { setLiveConversation(false); setConfirmed(false); setQuote(null); setAllQuote(null); await qc.invalidateQueries({queryKey:["solutions-conference"]});setBusy(false); }
   }
   return (
     <section className="rounded-xl border border-border bg-card overflow-hidden">
@@ -102,18 +116,51 @@ export default function SolutionsConference() {
           {!q.data.enabled&&<p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Calling is disabled until the conference service is activated. Existing AI and inbound routing remain unchanged.</p>}
           <div className="flex gap-2 items-start text-xs text-muted-foreground"><Info className="size-4 shrink-0"/> Calls use billable minutes, with a 30-minute pilot limit. No recording. Let all callers know who is on the conference.</div>
           {!s ? <>
-            <div className="space-y-1.5"><Label htmlFor="conference-caller-id">Personal caller ID (displayed to recipients)</Label><div className="flex flex-wrap gap-2"><Input className="flex-1 min-w-40" id="conference-caller-id" type="tel" placeholder="10-digit Canadian number" value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);if(!differentHost)setHost(e.target.value)}}/><Button variant="outline" disabled={busy||!callerId.trim()} onClick={checkCallerId}>Check verification</Button></div><p className="text-xs text-muted-foreground">{verifiedId ? "Verified by Twilio: "+verifiedId : "Enter your 10-digit Canadian phone number; +1 is added automatically. Verification does not place a call."}</p><a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline">Manage verified caller IDs in Twilio</a></div>
-            {permissions && (!permissions.canada || !permissions.lebanon) && <p role="status" className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Caller ID verified. Calling is blocked until {!permissions.canada ? "Canada" : ""}{!permissions.canada&&!permissions.lebanon ? " and " : ""}{!permissions.lebanon ? "Lebanon" : ""} low-risk dialing is authorized for the conference account.</p>}
-            <div className="space-y-1.5"><Label htmlFor="conference-preview-lb">Lebanese number (price check, +961 automatic)</Label><Input id="conference-preview-lb" type="tel" placeholder="Local Lebanese number" value={lebanon} onChange={e=>setLebanon(e.target.value)}/><div className="flex items-center gap-2 flex-wrap"><Button variant="outline" size="sm" disabled={busy||!verifiedId||lebanon.trim().length<7} onClick={()=>checkRate("lebanon",lebanon)}>Check Lebanon rate</Button><span className="text-xs text-muted-foreground">{rateLabel("lebanon",lebanon)}</span></div></div>
+            <p className="text-sm text-muted-foreground">Set all three numbers once. Your phone rings first, Lebanon connects automatically, then a private voice prompt asks you to press 1 to dial Canada.</p>
+            <div className="space-y-1.5">
+              <Label htmlFor="conference-caller-id">Caller ID shown to the other participants (+1 automatic)</Label>
+              <Input id="conference-caller-id" type="tel" placeholder="10-digit Canadian number" value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false);if(!differentHost)setHost(e.target.value)}}/>
+              <p className="text-xs text-muted-foreground">{verifiedId?"Verified by Twilio: "+verifiedId:"Your own verified Canadian number. Check all rates below to verify it."}</p>
+            </div>
             <div className="rounded-lg border border-blue-500/20 bg-blue-500/5 p-3 space-y-2">
               <Label htmlFor="conference-host">1. Your phone (this number rings first)</Label>
-              <Input id="conference-host" type="tel" placeholder="10-digit Canadian number" readOnly={!differentHost} value={host} onChange={e=>{setHost(e.target.value);setQuote(null);setConfirmed(false)}} />
-              <p className="text-xs text-muted-foreground">Automatically uses your verified personal caller ID. +1 is added automatically.</p>
-              <label className="flex items-center gap-2 text-xs"><Checkbox checked={differentHost} onCheckedChange={v=>{const next=v===true;setDifferentHost(next);if(!next)setHost(localCanadian(verifiedId||callerId));setQuote(null);setConfirmed(false)}}/>Use a different callback phone</label>
+              <Input id="conference-host" type="tel" placeholder="10-digit Canadian number" readOnly={!differentHost} value={host} onChange={e=>{setHost(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
+              <p className="text-xs text-muted-foreground">Defaults to your personal caller ID. +1 automatic.</p>
+              <label className="flex items-center gap-2 text-xs"><Checkbox checked={differentHost} onCheckedChange={v=>{const next=v===true;setDifferentHost(next);if(!next)setHost(localCanadian(verifiedId||callerId));setAllQuote(null);setConfirmed(false)}}/>Use a different callback phone</label>
             </div>
-            <div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" disabled={busy||!host.trim()} onClick={()=>checkRate("host",host)}>Check callback rate</Button><span className="text-xs text-muted-foreground">{rateLabel("host",host)}</span></div>
-            <label className="flex gap-2 items-center text-sm"><Checkbox checked={confirmed} onCheckedChange={v=>setConfirmed(v===true)}/>I confirm the first call will ring {host || "my phone"} and incurs charges.</label>
-            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white" disabled={!ready||!confirmed||!host.trim()||!verifiedId||!permissions?.canada||!permissions?.lebanon||!quoted("host",host)} onClick={()=>act("/start",{host,callerId:verifiedId,confirmedRate:quote?.perMinute,confirmPaidCall:true})}><Phone className="size-4"/> Call my phone</Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="conference-preview-lb">2. Lebanese number (+961 automatic)</Label>
+              <Input id="conference-preview-lb" type="tel" placeholder="Local Lebanese number" value={lebanon} onChange={e=>{setLebanon(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="conference-preview-ca">3. Canadian participant (+1 automatic)</Label>
+              <Input id="conference-preview-ca" type="tel" placeholder="10-digit Canadian number" value={canada} onChange={e=>{setCanada(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
+            </div>
+            <Button variant="outline" disabled={busy||!callerId.trim()||!host.trim()||lebanon.trim().length<7||canada.trim().length<10} onClick={checkAllRates}>Check all rates</Button>
+            {quotedAll&&allQuote&&<div className="rounded-lg bg-secondary/50 p-3 text-sm space-y-1">
+              <p>Your callback: USD {allQuote.rates.host.toFixed(4)}/min</p>
+              <p>Lebanon: USD {allQuote.rates.lebanon.toFixed(4)}/min</p>
+              <p>Canada: USD {allQuote.rates.canada.toFixed(4)}/min</p>
+              <p className="font-semibold">Three connected: USD {(allQuote.rates.host+allQuote.rates.lebanon+allQuote.rates.canada).toFixed(4)}/min + conference fees</p>
+            </div>}
+            <label className="flex gap-2 items-start text-sm"><Checkbox checked={confirmed} disabled={!quotedAll} onCheckedChange={v=>setConfirmed(v===true)}/>I approve these rates, the first call to {host||"my phone"}, automatic Lebanon dialing, and Canada only after I press 1.</label>
+            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white" disabled={!ready||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone className="size-4"/> Start automated conference</Button>
+          </> : s.auto ? <>
+            <div className="rounded-lg bg-blue-500/5 border border-blue-500/20 p-3 text-sm space-y-1">
+              <p className="font-semibold">Automated conference</p>
+              <p>{s.auto.stage==="waiting-host"?"Answer your phone. Lebanon will dial automatically.":s.auto.stage==="waiting-lebanon"||s.auto.stage==="dialing-lebanon"?"Connecting Lebanon automatically…":s.auto.stage==="prompt-issued"?"Listen for the private prompt. Press 1 to call Canada, or 2 to continue without dialing.":s.auto.stage==="returning"?"Returning you to Lebanon…":s.auto.stage==="dialing-canada"||s.auto.stage==="waiting-canada"?"Connecting the Canadian participant…":s.auto.stage==="connected"?"All three lines are connected.":s.auto.stage==="paused"?"Canada not dialed. You can request the voice prompt again when ready.":s.auto.error||"Automatic calling stopped."}</p>
+              {s.auto.error&&s.auto.stage!=="error"&&<p className="text-destructive">{s.auto.error}</p>}
+            </div>
+            {(["host","lebanon","canada"] as const).map((role,i)=><div key={role} className="rounded-lg border border-border p-3 space-y-1">
+              <div className="flex items-center justify-between gap-2"><h3 className="font-medium text-sm">{i+1}. {role==="host"?"Your phone":role==="lebanon"?"Lebanon":"Canadian participant"}</h3><span className={connected(role)?"text-xs font-medium text-emerald-600":"text-xs text-muted-foreground"}>{connectedLabel(role)}</span></div>
+              <p className="text-sm">{role==="host"?s.host:role==="lebanon"?s.auto!.lebanon:s.auto!.canada}</p>
+            </div>)}
+            {s.auto.stage==="paused"&&connected("host")&&connected("lebanon")&&!s.canada&&<Button variant="outline" disabled={busy} onClick={()=>act("/auto-prompt",{sessionId:s.id})}>Play press-1 prompt again</Button>}
+            {s.canada&&<Button variant="outline" disabled={busy} onClick={()=>act("/disconnect-canada",{sessionId:s.id})}>Disconnect Canada only</Button>}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="destructive" disabled={busy} onClick={()=>act("/end",{sessionId:s.id})}><PhoneOff className="size-4"/> End conference</Button>
+              <Button variant="outline" disabled={busy||q.isFetching} onClick={()=>q.refetch()}>Refresh status</Button>
+            </div>
           </> : <>
             {(["host","lebanon","canada"] as const).map((role,i)=>
               <div key={role} className="rounded-lg border border-border p-3 space-y-2">
