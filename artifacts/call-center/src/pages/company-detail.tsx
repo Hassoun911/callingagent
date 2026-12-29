@@ -391,7 +391,7 @@ export default function CompanyDetail() {
   const availableDigits = ["1","2","3","4","5","6","7","8","9"].filter(d => !usedDigits.includes(d) || d === extForm.digit);
 
   return (
-    <div className="space-y-5 sm:space-y-6 w-full min-w-0 max-w-3xl">
+    <div className={`space-y-5 sm:space-y-6 w-full min-w-0 ${companyId === 3 && linkedNumbers.some(n => n.id === 1 && n.isActive && n.twilioSid) ? "max-w-6xl [&>*:not(.solutions-dialer)]:max-w-3xl [&>*:not(.solutions-dialer)]:mx-auto" : "max-w-3xl"}`}>
       {/* Header */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <button onClick={() => navigate("/companies")} className="h-8 w-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-colors">

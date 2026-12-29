@@ -1,15 +1,24 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Phone, PhoneOff, PhoneOutgoing, Users, Info, Loader2 } from "lucide-react";
+import { Phone, PhoneOff, PhoneOutgoing, Users, Info, Loader2, Pencil, Calculator, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import "./solutions-conference.css";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = BASE + "/api/companies/3/solutions-conference";
 type Role = "host" | "lebanon" | "canada";
 const localCanadian = (number: string) => number.replace(/^\+1(?=\d{10}$)/, "");
+const formatCanadian = (number:string) => {
+  const digits=number.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"");
+  return digits.length===10 ? digits.slice(0,3)+" "+digits.slice(3,6)+" "+digits.slice(6) : number;
+};
+const formatLebanon = (number:string) => {
+  const digits=number.replace(/\D/g,"").replace(/^961(?=\d{7,8}$)/,"").replace(/^0(?=\d{7,8}$)/,"");
+  return digits.length===8 ? "+961 "+digits.slice(0,2)+" "+digits.slice(2,5)+" "+digits.slice(5) : digits.length===7 ? "+961 "+digits.slice(0,1)+" "+digits.slice(1,4)+" "+digits.slice(4) : number;
+};
 type Conference = {
   id: string; callerId: string; started: number; maxSeconds: number;
   host: string; lebanon?: string; canada?: string;
@@ -42,7 +51,10 @@ export default function SolutionsConference() {
   const [liveConversation,setLiveConversation] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
-  const [expanded,setExpanded] = useState(false);
+  const [expanded,setExpanded] = useState(true);
+  const [editCaller,setEditCaller] = useState(false);
+  const [editHost,setEditHost] = useState(false);
+  const [editLebanon,setEditLebanon] = useState(false);
   const q = useQuery<Status>({
     queryKey:["solutions-conference"], queryFn:()=>api(),
     refetchInterval:query=>query.state.data?.session ? 5000 : false,
@@ -99,62 +111,86 @@ export default function SolutionsConference() {
     finally { setLiveConversation(false); setConfirmed(false); setQuote(null); setAllQuote(null); await qc.invalidateQueries({queryKey:["solutions-conference"]});setBusy(false); }
   }
   return (
-    <section className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
-      <button type="button" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded} className="w-full text-left flex items-center gap-4 p-5 sm:p-6">
-        <span className="rounded-xl bg-blue-500/10 text-blue-600 p-3"><Users className="size-5" /></span>
-        <div className="flex-1 min-w-0"><h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">Three-way conference</h2><p className="mt-1 text-sm font-medium text-muted-foreground">Canada · Lebanon · Solutions line</p></div>
-        <span className="rounded-lg bg-blue-500/10 px-4 py-2 text-sm font-bold text-blue-700 dark:text-blue-300">{expanded?"Close":"Open"}</span>
-      </button>
-      {expanded&&<div className="border-t border-border p-4 sm:p-6 space-y-5 text-base [&_label]:leading-relaxed [&_label]:text-base [&_label]:font-semibold [&_input]:h-12 [&_input]:text-base [&_input]:font-semibold [&_button]:min-h-11 [&_button]:font-bold">
-        {q.isLoading&&<p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin"/>Checking conference service…</p>}
-        {q.isError&&<p role="alert" className="text-sm text-destructive">{q.error instanceof Error?q.error.message:"Service unavailable"}</p>}
+    <section className="solutions-dialer">
+      <header className="sc-hero">
+        <div className="sc-hero-title">
+          <div className="sc-hero-icon"><Users aria-hidden="true"/></div>
+          <div><h2>Three-way conference</h2><p>One call. Three people. Your control.</p></div>
+        </div>
+        <div className="sc-hero-right">
+          {expanded&&q.data&&<div className="sc-caller">
+            <div><p>Caller ID shown</p><strong>{formatCanadian(s?.callerId||callerId)||"Not set"}</strong></div>
+            {!s&&<button type="button" className="sc-caller-edit" aria-label="Edit caller ID" aria-expanded={editCaller} onClick={()=>setEditCaller(x=>!x)}><Pencil aria-hidden="true"/></button>}
+          </div>}
+          <button type="button" className="sc-toggle" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded}>{expanded?"Hide":"Open"}</button>
+        </div>
+      </header>
+      {expanded&&<div className="sc-content">
+        {q.isLoading&&<p className="sc-message"><Loader2 className="size-4 animate-spin"/>Checking conference service…</p>}
+        {q.isError&&<p role="alert" className="sc-alert">{q.error instanceof Error?q.error.message:"Service unavailable"}</p>}
         {q.data&&<>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div className="bg-secondary/50 rounded-xl border border-border p-4"><p className="text-sm font-bold text-foreground">Outgoing caller ID</p><p className="mt-1 text-xl font-bold tabular-nums break-all">{s?.callerId || verifiedId || "Not verified"}</p><p className="text-sm leading-relaxed text-muted-foreground">Carrier display can vary.</p></div>
-            <div className="bg-secondary/50 rounded-xl border border-border p-4"><p className="text-sm font-bold text-foreground">Estimated 3-way rates (USD/min)</p><p className="mt-1 text-lg font-bold tabular-nums">$0.20 landline · $0.41 mobile</p><p className="text-sm leading-relaxed text-muted-foreground">Standard Twilio rates, excluding taxes and surcharges.</p></div>
-          </div>
-          {!q.data.enabled&&<p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Calling is disabled until the conference service is activated. Existing AI and inbound routing remain unchanged.</p>}
-          <div className="flex gap-3 items-start rounded-lg bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground"><Info className="size-4 shrink-0"/> Calls use billable minutes, with a 30-minute pilot limit. No recording. Let all callers know who is on the conference.</div>
+          {!q.data.enabled&&<p className="sc-warning">Calling is disabled until the conference service is activated. Existing AI and inbound routing remain unchanged.</p>}
           {!s ? <>
-            <div className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4"><h3 className="text-lg font-bold text-foreground">How it works</h3><p className="mt-2 text-base leading-relaxed text-foreground"><strong>1. Answer your phone.</strong> <strong>2. Lebanon connects automatically.</strong> <strong>3. Press 1</strong> when you hear the private prompt to call Canada.</p></div>
-            <div className="rounded-xl border border-border p-4 space-y-2">
+            {(editCaller||!callerId)&&<div className="sc-edit-panel">
               <Label htmlFor="conference-caller-id">Caller ID shown to others (+1 automatic)</Label>
-              <Input id="conference-caller-id" type="tel" placeholder="10-digit Canadian number" value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false);if(!differentHost)setHost(e.target.value)}}/>
-              <p className="text-sm leading-relaxed text-muted-foreground">{verifiedId?"Verified by Twilio: "+verifiedId:"Your own verified Canadian number. Check all rates below to verify it."}</p>
-            </div>
-            <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-4 space-y-3">
-              <Label htmlFor="conference-host">1. Your phone — rings first</Label>
-              <Input id="conference-host" type="tel" placeholder="10-digit Canadian number" readOnly={!differentHost} value={host} onChange={e=>{setHost(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
-              <p className="text-sm leading-relaxed text-muted-foreground">Defaults to your personal caller ID. +1 automatic.</p>
-              <label className="flex items-center gap-3 text-sm"><Checkbox checked={differentHost} onCheckedChange={v=>{const next=v===true;setDifferentHost(next);if(!next)setHost(localCanadian(verifiedId||callerId));setAllQuote(null);setConfirmed(false)}}/>Use a different callback phone</label>
-            </div>
-            <div className="rounded-xl border border-border p-4 space-y-2">
-              <Label htmlFor="conference-preview-lb">2. Lebanon — connects automatically (+961)</Label>
-              <Input id="conference-preview-lb" type="tel" placeholder="Local Lebanese number" value={lebanon} onChange={e=>{setLebanon(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
-            </div>
-            <div className="rounded-xl border border-border p-4 space-y-2">
-              <Label htmlFor="conference-preview-ca">3. Canada — press 1 to connect (+1)</Label>
-              <Input id="conference-preview-ca" type="tel" placeholder="10-digit Canadian number" value={canada} onChange={e=>{setCanada(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
-            </div>
-            <Button className="w-full sm:w-auto text-base px-6" variant="outline" disabled={busy||!callerId.trim()||!host.trim()||lebanon.trim().length<7||canada.trim().length<10} onClick={checkAllRates}>Check all rates</Button>
-            {quotedAll&&allQuote&&<div className="rounded-xl border border-border bg-secondary/50 p-4 text-base space-y-2 tabular-nums">
-              <p>Your callback: USD {allQuote.rates.host.toFixed(4)}/min</p>
-              <p>Lebanon: USD {allQuote.rates.lebanon.toFixed(4)}/min</p>
-              <p>Canada: USD {allQuote.rates.canada.toFixed(4)}/min</p>
-              <p className="text-lg font-bold border-t border-border pt-2">Three connected: USD {(allQuote.rates.host+allQuote.rates.lebanon+allQuote.rates.canada).toFixed(4)}/min + conference fees</p>
+              <div className="sc-edit-line"><Input id="conference-caller-id" type="tel" placeholder="10-digit Canadian number" value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setPermissions(null);setQuote(null);setAllQuote(null);setConfirmed(false);if(!differentHost)setHost(e.target.value)}}/><button type="button" className="sc-edit" onClick={()=>setEditCaller(false)}>Done</button></div>
+              <p>{verifiedId?"Verified by Twilio: "+verifiedId:"Your own verified Canadian number. Check all rates below to verify it."}</p>
             </div>}
-            <label className="flex gap-3 items-start rounded-xl border border-border p-4 text-sm leading-relaxed"><Checkbox className="mt-1 size-5 shrink-0" checked={confirmed} disabled={!quotedAll} onCheckedChange={v=>setConfirmed(v===true)}/>I approve these rates, the first call to {host||"my phone"}, automatic Lebanon dialing, and Canada only after I press 1.</label>
-            <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white h-14 text-lg font-bold shadow-sm" disabled={!ready||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone className="size-4"/> Start automated conference</Button>
+            <div className="sc-rowtitle"><h3>Participants</h3><span>01 / Setup</span></div>
+            <div className="sc-participants">
+              <article className="sc-card">
+                <div className="sc-cardtop"><span className="sc-step">01</span><span className="sc-badge">{host?(host===localCanadian(q.data.callerId)?"Saved":"Entered"):"Not set"}</span></div>
+                <div className="sc-cardmain"><h4>Your phone</h4><p>Rings first</p><div className="sc-number">{formatCanadian(host)||"Enter number"}</div></div>
+                <button type="button" className="sc-edit" aria-expanded={editHost} onClick={()=>setEditHost(x=>!x)}><Pencil aria-hidden="true"/> {editHost?"Done":"Edit number"}</button>
+                {(editHost||!host)&&<div className="sc-card-edit">
+                  <Label htmlFor="conference-host">Callback phone (+1 automatic)</Label>
+                  <Input id="conference-host" type="tel" placeholder="10-digit Canadian number" readOnly={!differentHost} value={host} onChange={e=>{setHost(e.target.value);setAllQuote(null);setConfirmed(false)}}/>
+                  <label className="sc-checkline"><Checkbox checked={differentHost} onCheckedChange={v=>{const next=v===true;setDifferentHost(next);if(!next)setHost(localCanadian(verifiedId||callerId));setAllQuote(null);setConfirmed(false)}}/>Use a different callback phone</label>
+                </div>}
+              </article>
+              <article className="sc-card">
+                <div className="sc-cardtop"><span className="sc-step">02</span><span className="sc-badge">{lebanon?(lebanon===q.data.lastLebanon?.replace(/^\+961(?=\d{7,8}$)/,"")?"Saved":"Entered"):"Not set"}</span></div>
+                <div className="sc-cardmain"><h4>Lebanon</h4><p>Connects automatically</p><div className="sc-number">{formatLebanon(lebanon)||"Enter number"}</div></div>
+                <button type="button" className="sc-edit" aria-expanded={editLebanon} onClick={()=>setEditLebanon(x=>!x)}><Pencil aria-hidden="true"/> {editLebanon?"Done":"Edit number"}</button>
+                {(editLebanon||!lebanon)&&<div className="sc-card-edit"><Label htmlFor="conference-preview-lb">Lebanese number (+961 automatic)</Label><Input id="conference-preview-lb" type="tel" placeholder="Local Lebanese number" value={lebanon} onChange={e=>{setLebanon(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>}
+              </article>
+              <article className="sc-card sc-card-active">
+                <div className="sc-cardtop"><span className="sc-step">03</span><span className="sc-badge sc-badge-blue">{canada?"Number entered":"Enter number"}</span></div>
+                <div className="sc-cardmain"><h4>Canada</h4><p>Joins when you press 1</p>
+                  <div className="sc-phone-input"><span>+1</span><Input id="conference-preview-ca" aria-label="Canadian participant number" type="tel" placeholder="Enter phone number" value={canada} onChange={e=>{setCanada(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>
+                  <p className="sc-hint">No country code needed</p>
+                </div>
+              </article>
+            </div>
+            <div className="sc-flow" aria-label="Conference call sequence">
+              <span><Phone aria-hidden="true"/>Answer your phone</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
+              <span><Users aria-hidden="true"/>Talk to Lebanon</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
+              <span><b>1</b>Add Canada</span>
+            </div>
+            <div className="sc-charges">
+              <div><h4>Call charges</h4><p>Check all three rates before starting. No charges until you place the call.</p></div>
+              <button type="button" className="sc-quote" disabled={busy||!callerId.trim()||!host.trim()||lebanon.trim().length<7||canada.trim().length<10} onClick={checkAllRates}><Calculator aria-hidden="true"/> {busy?"Checking…":"Check all rates"}</button>
+              {quotedAll&&allQuote&&<div className="sc-rates" aria-live="polite">
+                <div><span>Your callback</span><strong>USD {allQuote.rates.host.toFixed(4)}/min</strong></div>
+                <div><span>Lebanon</span><strong>USD {allQuote.rates.lebanon.toFixed(4)}/min</strong></div>
+                <div><span>Canada</span><strong>USD {allQuote.rates.canada.toFixed(4)}/min</strong></div>
+                <p>Three connected: <strong>USD {(allQuote.rates.host+allQuote.rates.lebanon+allQuote.rates.canada).toFixed(4)}/min</strong> + conference fees. Taxes and surcharges may apply.</p>
+              </div>}
+            </div>
+            <div className="sc-actions">
+              <label className="sc-consent"><Checkbox checked={confirmed} disabled={!quotedAll} onCheckedChange={v=>setConfirmed(v===true)}/><span><strong>Approve rates after reviewing your quote.</strong><br/>I approve the first call to {formatCanadian(host)||"my phone"}, automatic Lebanon dialing, and Canada only after I press 1.</span></label>
+              <button type="button" className="sc-start" aria-label="Start automated conference" disabled={!ready||!confirmed||!quotedAll||!permissions?.canada||!permissions?.lebanon} onClick={()=>act("/auto-start",{host,callerId,lebanon,canada,confirmedRates:allQuote?.rates,confirmPaidCall:true})}><Phone aria-hidden="true"/>Start conference</button>
+            </div>
           </> : s.auto ? <>
             <div className="rounded-xl bg-blue-500/5 border border-blue-500/30 p-4 text-base leading-relaxed space-y-2">
               <p className="text-xl font-bold">Automated conference</p>
               <p>{s.auto.stage==="waiting-host"?"Answer your phone. Lebanon will dial automatically.":s.auto.stage==="waiting-lebanon"||s.auto.stage==="dialing-lebanon"?"Connecting Lebanon automatically…":s.auto.stage==="prompt-issued"?"Listen for the private prompt. Press 1 to call Canada, or 2 to continue without dialing.":s.auto.stage==="returning"?"Returning you to Lebanon…":s.auto.stage==="dialing-canada"||s.auto.stage==="waiting-canada"?"Connecting the Canadian participant…":s.auto.stage==="connected"?"All three lines are connected.":s.auto.stage==="paused"?"Canada not dialed. You can request the voice prompt again when ready.":s.auto.error||"Automatic calling stopped."}</p>
               {s.auto.error&&s.auto.stage!=="error"&&<p className="text-destructive">{s.auto.error}</p>}
             </div>
-            {(["host","lebanon","canada"] as const).map((role,i)=><div key={role} className="rounded-xl border border-border p-4 space-y-2">
+            <div className="sc-participants sc-active-participants">{(["host","lebanon","canada"] as const).map((role,i)=><div key={role} className="sc-card">
               <div className="flex items-center justify-between gap-2"><h3 className="text-lg font-bold">{i+1}. {role==="host"?"Your phone":role==="lebanon"?"Lebanon":"Canadian participant"}</h3><span className={connected(role)?"rounded-full px-3 py-1 bg-emerald-500/15 text-sm font-bold text-emerald-700 dark:text-emerald-300":"rounded-full px-3 py-1 bg-muted text-sm font-bold text-muted-foreground"}>{connectedLabel(role)}</span></div>
               <p className="text-lg font-semibold tabular-nums">{role==="host"?s.host:role==="lebanon"?s.auto!.lebanon:s.auto!.canada}</p>
-            </div>)}
+            </div>)}</div>
             {s.auto.stage==="paused"&&connected("host")&&connected("lebanon")&&!s.canada&&<Button variant="outline" disabled={busy} onClick={()=>act("/auto-prompt",{sessionId:s.id})}>Play press-1 prompt again</Button>}
             {s.canada&&<Button variant="outline" disabled={busy} onClick={()=>act("/disconnect-canada",{sessionId:s.id})}>Disconnect Canada only</Button>}
             <div className="flex flex-wrap gap-3">
@@ -188,7 +224,8 @@ export default function SolutionsConference() {
               <Button variant="outline" disabled={busy||q.isFetching} onClick={()=>q.refetch()}>Refresh status</Button>
             </div>
           </>}
-          {error&&<p role="alert" className="rounded-lg bg-destructive/10 text-destructive p-4 text-base font-semibold">{error}</p>}
+          {error&&<p role="alert" className="sc-alert">{error}</p>}
+          <p className="sc-foot"><Info aria-hidden="true"/>30-minute limit · No recording · Carrier caller ID may vary. Let all participants know they are on a conference.</p>
         </>}
       </div>}
     </section>
