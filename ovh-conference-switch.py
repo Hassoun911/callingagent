@@ -9,7 +9,7 @@ OLD = PROD + "-before-conference-20261229"
 IMAGE = "callingagent-ovh-solutions-conference:ac46ff8"
 REV = "ac46ff80c5668ee22bfdbfb23434d6e1660d3eac"
 BASE_PREFIX = "sha256:a31cdc67191b"
-EXPECTED = "sha256:c97693228e5d8033b19ab274b3ed9a24a6cf64c069812f2e2066f2ee7249642"
+EXPECTED = "sha256:c97693228e5d80333b19ab274b3ed9a24a6cf64c069812f2e2066f2ee7249642"
 URL = "https://callingagent.ca"
 
 def docker(*args):
@@ -86,7 +86,7 @@ def main():
         raise RuntimeError("Unexpected container configuration")
     networks = {}
     for name, net in old["NetworkSettings"]["Networks"].items():
-        if net.get("IPAMConfig") or net.get("Links"):
+        if any((net.get("IPAMConfig") or {}).values()) or net.get("Links"):
             raise RuntimeError("Static network configuration needs manual review")
         options = {}
         if net.get("Aliases"):
