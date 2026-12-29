@@ -5,7 +5,7 @@ import { db, pool, phoneNumbersTable } from "@workspace/db";
 import twilio from "twilio";
 import {
   SOLUTIONS_COMPANY_ID, SOLUTIONS_LINE_ID, MAX_SECONDS, RING_SECONDS, MAX_CANADIAN_ATTEMPTS,
-  normalizeConferencePhone, hasConferenceAccess, terminalCall, canDialNext, rateAccepted,
+  normalizeConferencePhone, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches,
 } from "../lib/solutions-conference-policy";
 
 const router = Router();
@@ -38,7 +38,7 @@ async function ownedLine() {
 }
 
 async function requireGeography(client: Client) {
-  const permissions = await Promise.all(["CA","LB"].map(iso => client.voice.v1.dialingPermissions.countries(iso).fetch()));
+  const permissions = await Promise.all(["US","LB"].map(iso => client.voice.v1.dialingPermissions.countries(iso).fetch()));
   if (permissions.some(country => !country.lowRiskNumbersEnabled))
     throw new ConferenceError(409, "Canada and Lebanon must have low-risk voice dialing enabled in the existing Twilio account.");
 }
@@ -47,6 +47,8 @@ async function callerIdFor(client: Client, line: Awaited<ReturnType<typeof owned
   if (owned.phoneNumber !== line.number) throw new ConferenceError(409, "Twilio line ownership could not be verified.");
   const override = normalizeConferencePhone(requested, "CA");
   if (!override) throw new ConferenceError(400, "Enter the Canadian caller ID that you own.");
+  const lookup = await client.lookups.v2.phoneNumbers(override).fetch();
+  if (!lookup.valid || lookup.countryCode !== "CA") throw new ConferenceError(409, "The caller ID must be a valid Canadian number.");
   if (override === line.number) return line.number;
   const verified = await client.outgoingCallerIds.list({ phoneNumber: override, limit: 1 });
   if (!verified.some(item => item.phoneNumber === override))
@@ -149,9 +151,14 @@ router.get(PATH, (req,res) => handle(req,res,async () => {
 }));
 
 async function rateFor(client: Client, number: string, from: string, country: "CA"|"LB") {
+  // Basic Lookup is free (no paid Fields). Pricing returns US for Canadian
+  // numbers, so independently verify the destination before allowing it.
+  const lookup = await client.lookups.v2.phoneNumbers(number).fetch();
+  if (!lookup.valid || lookup.countryCode !== country)
+    throw new ConferenceError(409,"The destination is not a valid number in the selected country.");
   const rate = await client.pricing.v2.voice.numbers(number).fetch({originationNumber:from});
   const prices = rate.outboundCallPrices.filter(p=>p.currentPrice!=null).map(p=>Number(p.currentPrice)).filter(p=>Number.isFinite(p)&&p>=0);
-  if (rate.isoCountry !== country || rate.priceUnit !== "USD" || !prices.length)
+  if (!pricingRegionMatches(country,lookup.countryCode,rate.isoCountry) || String(rate.priceUnit).toUpperCase() !== "USD" || !prices.length)
     throw new ConferenceError(409,"The destination country or USD rate could not be verified.");
   const perMinute = Math.max(...prices);
   if (perMinute > 0.50) throw new ConferenceError(409,"The destination exceeds the pilot rate limit of USD $0.50/minute.");
