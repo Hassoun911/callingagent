@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Phone, PhoneOff, PhoneOutgoing, Users, Info, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API = BASE + "/api/companies/3/solutions-conference";
+type Role = "host" | "lebanon" | "canada";
+type Conference = {
+  id: string; callerId: string; started: number; maxSeconds: number;
+  host: string; lebanon?: string; canada?: string;
+  statuses: Record<Role,string>; canadianAttempts: number;
+};
+type Status = { callerId: string; line: string; enabled: boolean; maxSeconds: number; session: Conference | null };
+
+async function api(path = "", payload?: object) {
+  const response = await fetch(API + path, payload ? {
+    method:"POST", credentials:"include", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload),
+  } : {credentials:"include",cache:"no-store"});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Conference service unavailable");
+  return data;
+}
+
+export default function SolutionsConference() {
+  const qc = useQueryClient();
+  const [host,setHost] = useState("");
+  const [callerId,setCallerId] = useState("");
+  const [verifiedId,setVerifiedId] = useState("");
+  const [quote,setQuote] = useState<{role:Role;number:string;perMinute:number}|null>(null);
+  const [lebanon,setLebanon] = useState("+961");
+  const [canada,setCanada] = useState("");
+  const [confirmed,setConfirmed] = useState(false);
+  const [liveConversation,setLiveConversation] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [expanded,setExpanded] = useState(false);
+  const q = useQuery<Status>({
+    queryKey:["solutions-conference"], queryFn:()=>api(),
+    refetchInterval:query=>query.state.data?.session ? 5000 : false,
+    enabled:expanded, retry:false,
+  });
+  const s = q.data?.session;
+  useEffect(()=>{if(q.data?.callerId) setCallerId(previous=>previous||q.data!.callerId)},[q.data?.callerId]);
+  async function checkCallerId() {
+    setBusy(true);setError("");setVerifiedId("");
+    try { const result=await api("/check-caller-id",{callerId}); setVerifiedId(result.callerId); }
+    catch(err){setError(err instanceof Error?err.message:"Caller ID check failed.");}
+    finally{setBusy(false)}
+  }
+  async function checkRate(role:Role,number:string) {
+    setBusy(true);setError("");setQuote(null);
+    try {const result=await api("/quote",{number,country:role==="lebanon"?"LB":"CA",host:role==="host",callerId:s?.callerId||verifiedId});
+      setQuote({role,number,perMinute:result.perMinute});
+    } catch(err){setError(err instanceof Error?err.message:"Could not retrieve destination rate.");}
+    finally{setBusy(false)}
+  }
+  const quoted = (role:Role,number:string)=>quote?.role===role&&quote.number===number;
+  const rateLabel = (role:Role,number:string)=>quoted(role,number)?`USD $${quote!.perMinute.toFixed(4)}/min + conference fee`:"Check destination rate first.";
+  const ready = !!q.data?.enabled && !busy && !q.isError;
+  const connected = (role:Role)=>s?.statuses[role] === "connected";
+  const connectedLabel = (role:Role)=> {
+    const status = s?.statuses[role];
+    if (status === "connected") return "Connected";
+    if (!status || status === "not-called") return "Not called";
+    if (status === "in-progress") return "Answered — joining";
+    if (status === "unconfirmed") return "Unconfirmed — do not redial";
+    return status.replace(/-/g," ");
+  };
+  async function act(path:string,body:object) {
+    setBusy(true); setError("");
+    try { await api(path,body); }
+    catch(err) { setError(err instanceof Error ? err.message : "Conference request failed."); }
+    finally { setLiveConversation(false); setConfirmed(false); setQuote(null); await qc.invalidateQueries({queryKey:["solutions-conference"]});setBusy(false); }
+  }
+  return (
+    <section className="rounded-xl border border-border bg-card overflow-hidden">
+      <button type="button" onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded} className="w-full text-left flex items-center gap-3 p-4">
+        <span className="rounded-xl bg-blue-500/10 text-blue-600 p-3"><Users className="size-5" /></span>
+        <div className="flex-1 min-w-0"><h2 className="font-semibold">Three-way conference</h2><p className="text-xs text-muted-foreground">Canada · Lebanon · Solutions line</p></div>
+        <span className="text-xs font-medium text-blue-600">{expanded?"Close":"Open"}</span>
+      </button>
+      {expanded&&<div className="border-t border-border p-4 space-y-4">
+        {q.isLoading&&<p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin"/>Checking conference service…</p>}
+        {q.isError&&<p role="alert" className="text-sm text-destructive">{q.error instanceof Error?q.error.message:"Service unavailable"}</p>}
+        {q.data&&<>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="bg-secondary/50 rounded-lg p-3"><p className="text-xs text-muted-foreground">Outgoing caller ID</p><p className="font-semibold break-all">{s?.callerId || verifiedId || "Not verified"}</p><p className="text-xs text-muted-foreground">Carrier display can vary.</p></div>
+            <div className="bg-secondary/50 rounded-lg p-3"><p className="text-xs text-muted-foreground">Estimated 3-way rates (USD/min)</p><p className="font-semibold">$0.20 landline · $0.41 mobile</p><p className="text-xs text-muted-foreground">Standard Twilio rates, excluding taxes and surcharges.</p></div>
+          </div>
+          {!q.data.enabled&&<p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Calling is disabled until the conference service is activated. Existing AI and inbound routing remain unchanged.</p>}
+          <div className="flex gap-2 items-start text-xs text-muted-foreground"><Info className="size-4 shrink-0"/> Calls use billable minutes, with a 30-minute pilot limit. No recording. Let all callers know who is on the conference.</div>
+          {!s ? <>
+            <div className="space-y-1.5"><Label htmlFor="conference-caller-id">Personal caller ID (displayed to recipients)</Label><div className="flex flex-wrap gap-2"><Input className="flex-1 min-w-40" id="conference-caller-id" type="tel" placeholder="+1 ..." value={callerId} onChange={e=>{setCallerId(e.target.value);setVerifiedId("");setQuote(null)}}/><Button variant="outline" disabled={busy||!callerId.trim()} onClick={checkCallerId}>Check verification</Button></div><p className="text-xs text-muted-foreground">{verifiedId ? "Verified by Twilio: "+verifiedId : "Use a number you own and have verified in Twilio. This check will not make a phone call."}</p><a href="https://console.twilio.com/us1/develop/phone-numbers/manage/verified" target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline">Manage verified caller IDs in Twilio</a></div>
+            <div className="space-y-1.5"><Label htmlFor="conference-host">1. Your Canadian phone number</Label><Input id="conference-host" type="tel" placeholder="+1 (226) 555-0100" value={host} onChange={e=>setHost(e.target.value)} /></div>
+            <div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" disabled={busy||!host.trim()} onClick={()=>checkRate("host",host)}>Check callback rate</Button><span className="text-xs text-muted-foreground">{rateLabel("host",host)}</span></div>
+            <label className="flex gap-2 items-center text-sm"><Checkbox checked={confirmed} onCheckedChange={v=>setConfirmed(v===true)}/>I understand that outbound calls incur charges.</label>
+            <Button className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white" disabled={!ready||!confirmed||!host.trim()||!verifiedId||!quoted("host",host)} onClick={()=>act("/start",{host,callerId:verifiedId,confirmedRate:quote?.perMinute,confirmPaidCall:true})}><Phone className="size-4"/> Call my phone</Button>
+          </> : <>
+            {(["host","lebanon","canada"] as const).map((role,i)=>
+              <div key={role} className="rounded-lg border border-border p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2"><h3 className="font-medium text-sm">{i+1}. {role==="host"?"Your phone":role==="lebanon"?"Lebanon":"Canadian participant"}</h3><span className={`text-xs capitalize font-medium ${connected(role)?"text-emerald-600":"text-muted-foreground"}`}>{connectedLabel(role)}</span></div>
+                {s[role]&&<p className="text-sm">{s[role]}</p>}
+                {role==="lebanon"&&!s.lebanon&&<>
+                  <Label htmlFor="conference-lebanon">Lebanese number</Label><Input id="conference-lebanon" type="tel" value={lebanon} onChange={e=>setLebanon(e.target.value)}/>
+                  <div className="flex items-center gap-2 flex-wrap"><Button variant="outline" size="sm" disabled={busy||lebanon.length<8} onClick={()=>checkRate("lebanon",lebanon)}>Check Lebanon rate</Button><span className="text-xs text-muted-foreground">{rateLabel("lebanon",lebanon)}</span></div>
+                  <Button size="sm" disabled={!ready||!connected("host")||!liveConversation||!confirmed||lebanon.length<8||!quoted("lebanon",lebanon)} onClick={()=>act("/dial",{sessionId:s.id,role,number:lebanon,confirmedRate:quote?.perMinute,confirmConnected:true,confirmPaidCall:true})}><PhoneOutgoing className="size-4"/> Dial Lebanon</Button>
+                </>}
+                {role==="canada"&&!s.canada&&<>
+                  <Label htmlFor="conference-canada">Canadian number</Label><Input id="conference-canada" type="tel" value={canada} onChange={e=>setCanada(e.target.value)} placeholder="+1 ..."/>
+                  <div className="flex items-center gap-2 flex-wrap"><Button size="sm" variant="outline" disabled={busy||!canada.trim()} onClick={()=>checkRate("canada",canada)}>Check Canada rate</Button><span className="text-xs text-muted-foreground">{rateLabel("canada",canada)}</span></div>
+                  <Button size="sm" disabled={!ready||!connected("host")||!connected("lebanon")||!liveConversation||!confirmed||!canada.trim()||s.canadianAttempts>=3||!quoted("canada",canada)} onClick={()=>act("/dial",{sessionId:s.id,role,number:canada,confirmedRate:quote?.perMinute,confirmConnected:true,confirmPaidCall:true})}><PhoneOutgoing className="size-4"/> Add Canadian caller</Button>
+                  {!connected("lebanon")&&<p className="text-xs text-muted-foreground">Connect and speak with Lebanon first.</p>}
+                </>}
+                {role==="canada"&&s.canada&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>act("/disconnect-canada",{sessionId:s.id})}>Disconnect Canada only</Button>}
+              </div>
+            )}
+            <label className="flex gap-2 items-start text-sm"><Checkbox checked={liveConversation} onCheckedChange={v=>setLiveConversation(v===true)}/> {s.lebanon?"I am speaking with the Lebanese participant and both of us are ready to add Canada.":"I answered my phone and am ready to connect Lebanon."}</label>
+            <label className="flex gap-2 items-center text-sm"><Checkbox checked={confirmed} onCheckedChange={v=>setConfirmed(v===true)}/>I confirm the additional billable call.</label>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="destructive" disabled={busy} onClick={()=>act("/end",{sessionId:s.id})}><PhoneOff className="size-4"/> End conference</Button>
+              <Button variant="outline" disabled={busy||q.isFetching} onClick={()=>q.refetch()}>Refresh status</Button>
+            </div>
+          </>}
+          {error&&<p role="alert" className="rounded-lg bg-destructive/10 text-destructive p-3 text-sm">{error}</p>}
+        </>}
+      </div>}
+    </section>
+  );
+}

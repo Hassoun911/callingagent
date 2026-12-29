@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import DualServiceStatus from "@/components/dual-service-status";
+import SolutionsConference from "@/components/solutions-conference";
 import { useParams, useLocation } from "wouter";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import {
@@ -417,6 +418,7 @@ export default function CompanyDetail() {
       </div>
 
       <DualServiceStatus companyId={companyId}/>
+      {companyId === 3 && linkedNumbers.some(n => n.id === 1 && n.isActive && n.twilioSid) && <SolutionsConference/>}
 
       {/* Full Access is a super-admin feature override, not a Stripe plan upgrade. */}
       <section className="rounded-xl border border-border bg-card p-4 space-y-3">

@@ -26,6 +26,7 @@ import smsRouter from "./sms";
 import campaignsRouter from "./campaigns";
 import extensionsRouter from "./extensions";
 import companyCallOutRouter from "./company-call-out";
+import solutionsConferenceRouter from "./solutions-conference";
 import platformUsersRouter from "./platform-users";
 import appointmentsRouter from "./appointments";
 import companyAppointmentsRouter from "./company-appointments";
@@ -81,6 +82,7 @@ router.use(smsRouter);
 router.use(campaignsRouter);
 router.use(extensionsRouter);
 router.use(companyCallOutRouter);
+router.use(solutionsConferenceRouter);
 // Company users must be scoped before the shared appointments router can handle the request.
 router.use(companyAppointmentsRouter);
 router.use(appointmentsRouter);
