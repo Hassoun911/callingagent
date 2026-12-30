@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, automaticLegCallerId, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
+import { normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, hasConferenceAccess, canDialNext, terminalCall, rateAccepted, destinationCountryMatches, pricingRegionMatches, finishedConference, distinctConferenceTargets, automaticLegCallerId, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, MAX_SECONDS, MAX_CANADIAN_ATTEMPTS } from '../../artifacts/api-server/src/lib/solutions-conference-policy.ts';
 
 test('Canadian geographical numbers only', () => {
   assert.equal(normalizeConferencePhone('(226) 555-0100','CA'),'+12265550100');
@@ -128,4 +128,26 @@ test("inventory authorizes only exact account-owned voice or verified IDs, dedup
   assert.deepEqual(rows.map(x=>[x.number,x.kind]),[["+12125550100","owned"],["+12265550100","owned"],["+442079460958","verified"]]);
   assert.equal(rows.some(x=>x.number==="+18005550100"),false);
   assert.equal(rows.some(x=>x.number==="+15145550100"),false);
+});
+
+
+test("third leg accepts all standard NANP toll-free prefixes without loosening the callback", () => {
+  for (const prefix of ["800","833","844","855","866","877","888"]) {
+    const local = prefix + "5550100", full = "+1" + local;
+    assert.equal(normalizeConferencePhone(local,"CA",true),full);
+    assert.equal(normalizeConferencePhone(full,"CA",true),full);
+    assert.equal(normalizeConferencePhone(local,"CA"),null);
+    for (const country of ["CA","US"]) {
+      assert.equal(destinationCountryMatches("CA",country,full),true);
+      assert.equal(pricingRegionMatches("CA",country,"US",full),true);
+      assert.equal(pricingRegionMatches("CA",country,"CA",full),true);
+    }
+    assert.equal(destinationCountryMatches("CA","GB",full),false);
+    assert.equal(pricingRegionMatches("CA","US","GB",full),false);
+    assert.equal(destinationCountryMatches("CA","US"),false);
+  }
+  for (const bad of ["9005550100","2125550100","8225550100","8551550100","8555550100;ext=1"])
+    assert.equal(normalizeConferencePhone(bad,"CA",true),null);
+  assert.equal(destinationCountryMatches("CA","US","+12265550100"),false);
+  assert.equal(pricingRegionMatches("CA","US","US","+12265550100"),false);
 });

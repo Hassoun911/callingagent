@@ -5,7 +5,7 @@ import { db, pool, phoneNumbersTable } from "@workspace/db";
 import twilio from "twilio";
 import {
   SOLUTIONS_COMPANY_ID, SOLUTIONS_LINE_ID, MAX_SECONDS, RING_SECONDS, MAX_CANADIAN_ATTEMPTS,
-  normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, type SecondCountry, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, pricingRegionMatches, finishedConference, distinctConferenceTargets, automaticLegCallerId, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, PROMPT_TIMEOUT_MS, type AutoStage,
+  normalizeConferencePhone, normalizeCallerId, collectCallerIds, parseSecondCountry, type SecondCountry, hasConferenceAccess, terminalCall, canDialNext, rateAccepted, destinationCountryMatches, pricingRegionMatches, finishedConference, distinctConferenceTargets, automaticLegCallerId, nextAutomaticAction, digitAuthorizesThird, PROMPT_GRACE_MS, PROMPT_TIMEOUT_MS, type AutoStage,
 } from "../lib/solutions-conference-policy";
 
 const router = Router();
@@ -190,15 +190,15 @@ router.get(PATH + "/caller-ids", (req,res) => handle(req,res,async () => {
   return {callerIds:collectCallerIds([own,...incoming],verified,own.accountSid)};
 }));
 
-async function rateFor(client: Client, number: string, from: string, country: SecondCountry) {
+async function rateFor(client: Client, number: string, from: string, country: SecondCountry, allowTollFree = false) {
   // Basic Lookup is free (no paid Fields). Pricing returns US for Canadian
   // numbers, so independently verify the destination before allowing it.
   const lookup = await client.lookups.v2.phoneNumbers(number).fetch();
-  if (!lookup.valid || lookup.countryCode !== country)
+  if (!lookup.valid || !destinationCountryMatches(country,lookup.countryCode,allowTollFree ? number : undefined))
     throw new ConferenceError(409,"The destination is not a valid number in the selected country.");
   const rate = await client.pricing.v2.voice.numbers(number).fetch({originationNumber:from});
   const prices = rate.outboundCallPrices.filter(p=>p.currentPrice!=null).map(p=>Number(p.currentPrice)).filter(p=>Number.isFinite(p)&&p>=0);
-  if (!pricingRegionMatches(country,lookup.countryCode,rate.isoCountry) || String(rate.priceUnit).toUpperCase() !== "USD" || !prices.length)
+  if (!pricingRegionMatches(country,lookup.countryCode,rate.isoCountry,allowTollFree ? number : undefined) || String(rate.priceUnit).toUpperCase() !== "USD" || !prices.length)
     throw new ConferenceError(409,"The destination country or USD rate could not be verified.");
   const perMinute = Math.max(...prices);
   if (perMinute > 0.50) throw new ConferenceError(409,"The destination exceeds the pilot rate limit of USD $0.50/minute.");
@@ -208,12 +208,13 @@ async function rateFor(client: Client, number: string, from: string, country: Se
 router.post(PATH + "/quote", (req,res) => handle(req,res,async () => {
   const country = req.body?.country;
   if (country !== "CA" && country !== "LB") throw new ConferenceError(400,"Choose Canada or Lebanon.");
-  const number = normalizeConferencePhone(req.body?.number,country);
+  const allowTollFree = country === "CA" && req.body?.host !== true;
+  const number = normalizeConferencePhone(req.body?.number,country,allowTollFree);
   if (!number) throw new ConferenceError(400,"Enter a valid destination.");
   const line = await ownedLine();
   const client = provider();
   const from = req.body?.host === true ? line.number : await callerIdFor(client,line,req.body?.callerId);
-  return { number, perMinute:await rateFor(client,number,from,country), currency:"USD" };
+  return { number, perMinute:await rateFor(client,number,from,country,allowTollFree), currency:"USD" };
 }));
 
 router.post(PATH + "/check-caller-id", (req,res) => handle(req,res,async () => {
@@ -235,12 +236,15 @@ async function getAutoQuote(body: Record<string,unknown>) {
   const secondCountry=parseSecondCountry(body.secondCountry);
   if(!secondCountry) throw new ConferenceError(400,"Choose Lebanon, Canada or United States for participant two.");
   const lebanon = normalizeConferencePhone(body.lebanon,secondCountry);
-  const canada = normalizeConferencePhone(body.canada,"CA");
-  if (!host || !lebanon || !canada || !distinctConferenceTargets(host,line.number,callerId,lebanon,canada))
-    throw new ConferenceError(400,"Enter your callback and two different valid participant numbers. The third caller must not be your own or Solutions number.");
+  const canada = normalizeConferencePhone(body.canada,"CA",true);
+  if (!host) throw new ConferenceError(400,"Enter a valid Canadian callback number (not toll-free).");
+  if (!lebanon) throw new ConferenceError(400,"Enter a valid second participant number for the selected country.");
+  if (!canada) throw new ConferenceError(400,"Enter a valid Canadian or North American toll-free number for participant three.");
+  if (!distinctConferenceTargets(host,line.number,callerId,lebanon,canada))
+    throw new ConferenceError(400,"All three participants must be different. The third participant cannot be your callback, Solutions line or selected caller ID.");
   await requireGeography(client,secondCountry);
   const [hostRate,lebanonRate,canadaRate] = await Promise.all([
-    rateFor(client,host,line.number,"CA"),rateFor(client,lebanon,automaticLegCallerId("lebanon",lebanon,line.number,callerId),secondCountry),rateFor(client,canada,callerId,"CA")
+    rateFor(client,host,line.number,"CA"),rateFor(client,lebanon,automaticLegCallerId("lebanon",lebanon,line.number,callerId),secondCountry),rateFor(client,canada,callerId,"CA",true)
   ]);
   return {line,client,callerId,host,lebanon,secondCountry,canada,rates:{host:hostRate,lebanon:lebanonRate,canada:canadaRate}};
 }
@@ -261,7 +265,7 @@ function voiceConfirmUrl(id:string,nonce:string) {return VOICE_ORIGIN+"/api/solu
 function promptXml(s: Session) {
   const twiml = new twilio.twiml.VoiceResponse();
   const gather = twiml.gather({input:["dtmf"],numDigits:1,timeout:8,actionOnEmptyResult:true,method:"POST",action:voiceConfirmUrl(s.id,s.auto!.promptNonce!)});
-  gather.say("The second participant is connected. Press 1 to call the Canadian participant now. Press 2 to continue talking without calling.");
+  gather.say("The second participant is connected. Press 1 to call the third participant now. Press 2 to continue talking without calling.");
   // If Twilio ever continues after Gather, a safe fallback returns the host
   // without approval. The worker will not call Canada.
   addAutoHostConference(twiml,s,"host-fallback-"+s.auto!.promptNonce);
@@ -310,7 +314,7 @@ async function autoDial(client:Client,s:Session,store:Store,role:"lebanon"|"cana
   await requireGeography(client,a.secondCountry||"LB");
   const number=a[role];
   const from=automaticLegCallerId(role,number,s.line,s.callerId);
-  if(!rateAccepted(await rateFor(client,number,from,role==="lebanon"?(a.secondCountry||"LB"):"CA"),a.rates[role]))
+  if(!rateAccepted(await rateFor(client,number,from,role==="lebanon"?(a.secondCountry||"LB"):"CA",role==="canada"),a.rates[role]))
     return markAutoError(s,store,"The destination rate changed. End and check current rates; no unapproved call was placed.");
   const status=await snapshot(client,s);
   if(!status.conference||!canDialNext(role,status.joined)) return;
@@ -487,7 +491,7 @@ router.post(PATH + "/dial", (req,res) => handle(req,res,async () => {
   if (role !== "lebanon" && role !== "canada") throw new ConferenceError(400,"Choose Lebanon or Canada.");
   if (req.body?.confirmPaidCall !== true || req.body?.confirmConnected !== true)
     throw new ConferenceError(400,"Confirm the active conversation and call charges first.");
-  const number = normalizeConferencePhone(req.body?.number,role === "lebanon" ? "LB" : "CA");
+  const number = normalizeConferencePhone(req.body?.number,role === "lebanon" ? "LB" : "CA",role==="canada");
   if (!number) throw new ConferenceError(400,"Enter a valid number with the correct country code.");
   const line = await ownedLine();
   const client = provider();
@@ -497,7 +501,7 @@ router.post(PATH + "/dial", (req,res) => handle(req,res,async () => {
     if (s.auto) throw new ConferenceError(409,"This conference is controlled by the automated flow.");
     if (s.line !== line.number || s.callerId !== await callerIdFor(client,line,s.callerId)) throw new ConferenceError(409,"Line or caller ID has changed. End this conference.");
     await requireGeography(client);
-    if (!rateAccepted(await rateFor(client,number,s.callerId,role==="lebanon"?"LB":"CA"),req.body?.confirmedRate)) throw new ConferenceError(409,"The call rate has not been accepted or has changed. Check the rate again.");
+    if (!rateAccepted(await rateFor(client,number,s.callerId,role==="lebanon"?"LB":"CA",role==="canada"),req.body?.confirmedRate)) throw new ConferenceError(409,"The call rate has not been accepted or has changed. Check the rate again.");
     if ([s.host.number,s.line,s.callerId,s.lebanon?.number,s.canada?.number].includes(number)) throw new ConferenceError(400,"Each participant must be a different number.");
     if (s[role]) throw new ConferenceError(409,"This participant slot is already used. End or disconnect it before retrying.");
     if (role === "canada" && s.canadianAttempts >= MAX_CANADIAN_ATTEMPTS) throw new ConferenceError(409,"Canadian call attempt limit reached. Start a new conference.");

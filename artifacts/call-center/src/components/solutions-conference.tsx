@@ -165,16 +165,16 @@ export default function SolutionsConference() {
               </article>
               <article className="sc-card sc-card-active">
                 <div className="sc-cardtop"><span className="sc-step">03</span><span className="sc-badge sc-badge-blue">{canada?"Number entered":"Enter number"}</span></div>
-                <div className="sc-cardmain"><h4>Canada</h4><p>Joins when you press 1</p>
-                  <div className="sc-phone-input"><span>+1</span><Input id="conference-preview-ca" aria-label="Canadian participant number" type="tel" placeholder="Enter phone number" value={canada} onChange={e=>{setCanada(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>
-                  <p className="sc-hint">No country code needed</p>
+                <div className="sc-cardmain"><h4>Canada / toll-free</h4><p>Joins when you press 1</p>
+                  <div className="sc-phone-input"><span>+1</span><Input id="conference-preview-ca" aria-label="Canadian or toll-free participant number" type="tel" placeholder="Enter phone number" value={canada} onChange={e=>{setCanada(e.target.value);setAllQuote(null);setConfirmed(false)}}/></div>
+                  <p className="sc-hint">Canadian and toll-free numbers accepted</p>
                 </div>
               </article>
             </div>
             <div className="sc-flow" aria-label="Conference call sequence">
               <span><Phone aria-hidden="true"/>Answer your phone</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
               <span><Users aria-hidden="true"/>Talk to {countryName(secondCountry)}</span><ArrowRight aria-hidden="true" className="sc-arrow"/>
-              <span><b>1</b>Add Canada</span>
+              <span><b>1</b>Add participant 3</span>
             </div>
             <div className="sc-charges">
               <div><h4>Call charges</h4><p>Check all three rates and caller ID. No charges until you start.</p><p>When participant 2 is your selected caller ID, they see the Solutions line; participant 3 sees your chosen caller ID.</p></div>
@@ -182,7 +182,7 @@ export default function SolutionsConference() {
               {quotedAll&&allQuote&&<div className="sc-rates" aria-live="polite">
                 <div><span>Your callback</span><strong>USD {allQuote.rates.host.toFixed(4)}/min</strong></div>
                 <div><span>{countryName(secondCountry)}</span><strong>USD {allQuote.rates.lebanon.toFixed(4)}/min</strong></div>
-                <div><span>Canada</span><strong>USD {allQuote.rates.canada.toFixed(4)}/min</strong></div>
+                <div><span>Participant 3</span><strong>USD {allQuote.rates.canada.toFixed(4)}/min</strong></div>
                 <p>Three connected: <strong>USD {(allQuote.rates.host+allQuote.rates.lebanon+allQuote.rates.canada).toFixed(4)}/min</strong> + conference fees. Taxes and surcharges may apply.</p>
               </div>}
             </div>
@@ -217,7 +217,7 @@ export default function SolutionsConference() {
                   <Button size="sm" disabled={!ready||!connected("host")||!liveConversation||!confirmed||lebanon.trim().length<7||!quoted("lebanon",lebanon)} onClick={()=>act("/dial",{sessionId:s.id,role,number:lebanon,confirmedRate:quote?.perMinute,confirmConnected:true,confirmPaidCall:true})}><PhoneOutgoing className="size-4"/> Dial Lebanon</Button>
                 </>}
                 {role==="canada"&&!s.canada&&<>
-                  <Label htmlFor="conference-canada">Canadian number (+1 automatic)</Label><Input id="conference-canada" type="tel" value={canada} onChange={e=>setCanada(e.target.value)} placeholder="10-digit Canadian number"/>
+                  <Label htmlFor="conference-canada">Canadian or toll-free number (+1 automatic)</Label><Input id="conference-canada" type="tel" value={canada} onChange={e=>setCanada(e.target.value)} placeholder="10-digit Canadian number"/>
                   <div className="flex items-center gap-2 flex-wrap"><Button size="sm" variant="outline" disabled={busy||!canada.trim()} onClick={()=>checkRate("canada",canada)}>Check Canada rate</Button><span className="text-sm leading-relaxed text-muted-foreground">{rateLabel("canada",canada)}</span></div>
                   <Button size="sm" disabled={!ready||!connected("host")||!connected("lebanon")||!liveConversation||!confirmed||!canada.trim()||s.canadianAttempts>=3||!quoted("canada",canada)} onClick={()=>act("/dial",{sessionId:s.id,role,number:canada,confirmedRate:quote?.perMinute,confirmConnected:true,confirmPaidCall:true})}><PhoneOutgoing className="size-4"/> Add Canadian caller</Button>
                   {!connected("lebanon")&&<p className="text-sm leading-relaxed text-muted-foreground">Connect and speak with Lebanon first.</p>}

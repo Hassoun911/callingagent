@@ -11,7 +11,11 @@ export function parseSecondCountry(value:unknown):SecondCountry|null {
   return value === "LB" || value === "CA" || value === "US" ? value : null;
 }
 
-export function normalizeConferencePhone(value: unknown, country: SecondCountry): string | null {
+export function isNorthAmericanTollFree(number: string): boolean {
+  return /^\+1(?:800|833|844|855|866|877|888)[2-9]\d{6}$/.test(number);
+}
+
+export function normalizeConferencePhone(value: unknown, country: SecondCountry, allowTollFree = false): string | null {
   if (typeof value !== "string" || !/^[+\d\s().-]+$/.test(value)) return null;
   let number = value.trim().replace(/[\s().-]/g, "");
   if (country !== "LB" && /^\d{10}$/.test(number)) number = "+1" + number;
@@ -26,6 +30,8 @@ export function normalizeConferencePhone(value: unknown, country: SecondCountry)
   }
   // Restrict the pilot to Canadian geographic area codes.
   if (!/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(number)) return null;
+  // Toll-free prefixes are shared by Canada and the US; only allow them for the third leg.
+  if (country === "CA" && isNorthAmericanTollFree(number)) return allowTollFree ? number : null;
   // US destinations must still pass authoritative Basic Lookup and USD rate checks.
   if(country === "US") return number;
   const prefix = number.slice(2, 5);
@@ -51,7 +57,15 @@ export function rateAccepted(rate: number, confirmed: unknown): boolean {
 
 // Twilio Voice uses the US permission/pricing region for United States/Canada.
 // Canada remains restricted by our area-code allowlist and free Basic Lookup.
-export function pricingRegionMatches(country: SecondCountry, lookupCountry: unknown, pricingCountry: unknown): boolean {
+export function destinationCountryMatches(country: SecondCountry, lookupCountry: unknown, number?: string): boolean {
+  if (country === "CA" && number && isNorthAmericanTollFree(number))
+    return lookupCountry === "CA" || lookupCountry === "US";
+  return lookupCountry === country;
+}
+
+export function pricingRegionMatches(country: SecondCountry, lookupCountry: unknown, pricingCountry: unknown, number?: string): boolean {
+  if (country === "CA" && number && isNorthAmericanTollFree(number))
+    return destinationCountryMatches(country, lookupCountry, number) && (pricingCountry === "CA" || pricingCountry === "US");
   return lookupCountry === country && (pricingCountry === country || (country === "CA" && pricingCountry === "US"));
 }
 
